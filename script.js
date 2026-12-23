@@ -90,6 +90,7 @@ class GondolaPyrometerGame {
         wRatio: 0.36,
         yOffset: -26,
         dir: 1,
+        targetDir: 1,
         speed: 0.16,
         scroll: 0,
         items: [
@@ -103,6 +104,7 @@ class GondolaPyrometerGame {
         wRatio: 0.36,
         yOffset: 2,
         dir: -1,
+        targetDir: -1,
         speed: 0.13,
         scroll: 0,
         items: [
@@ -332,7 +334,7 @@ class GondolaPyrometerGame {
             });
             if (this.activationCount % 3 === 0) {
               for (const lane of this.conveyorLanes) {
-                lane.dir *= -1;
+                lane.targetDir *= -1;
               }
               this.feedbackPopups.push({
                 x: this.width * 0.3,
@@ -428,6 +430,7 @@ class GondolaPyrometerGame {
     // Update multiple conveyor lanes & colored filament components + collision detection
     const groundY = this.height * 0.78;
     for (const lane of this.conveyorLanes) {
+      lane.dir += (lane.targetDir - lane.dir) * Math.min(1, dt * 8);
       lane.scroll = (lane.scroll + dt * lane.speed * 120 * lane.dir) % 24;
       const lx = this.width * lane.xRatio;
       const lw = this.width * lane.wRatio;
@@ -736,6 +739,14 @@ class GondolaPyrometerGame {
         ctx.fill();
         ctx.stroke();
       }
+    }
+
+    // Warning before conveyor reversal (every 3rd activation)
+    if (this.activationCount % 3 === 2) {
+      const warnAlpha = 0.5 + Math.abs(Math.sin(this.elapsed * 8)) * 0.5;
+      ctx.fillStyle = `rgba(250, 204, 21, ${warnAlpha})`;
+      ctx.font = "800 12px monospace";
+      ctx.fillText("WARNING: CONVEYOR REVERSAL NEXT!", w * 0.12, groundY - 40);
     }
   }
 
