@@ -16,15 +16,36 @@ class GondolaPyrometerGame {
     this.keys = new Set();
     this.pointer = { x: 0, y: 0, down: false };
 
-    // Basic gondola state
+    // Player gondola state
     this.gondola = {
-      x: 0,
-      y: 0,
+      t: 0.45, // normalized position along main cable (0..1)
+      yOffset: 0,
       vx: 0,
-      vy: 0,
       swayAngle: 0,
-      temperature: 295.15, // Kelvin
+      temperature: 1142.5, // Kelvin
+      targetTemp: 1150.0,
+      score: 1250,
     };
+
+    // Ambient background cable cars
+    this.ambientCars = [
+      { t: 0.18, speed: 0.025, color: "#3b82f6" },
+      { t: 0.78, speed: -0.02, color: "#10b981" },
+    ];
+
+    // Conveyor ore blocks
+    this.conveyorItems = Array.from({ length: 7 }, (_, i) => ({
+      offset: i / 7,
+      hot: i % 2 === 0,
+    }));
+
+    // Smoke & ember particles
+    this.particles = [];
+    this.clouds = [
+      { x: 0.15, y: 0.18, scale: 1.0, speed: 0.008 },
+      { x: 0.55, y: 0.12, scale: 1.3, speed: 0.005 },
+      { x: 0.82, y: 0.22, scale: 0.85, speed: 0.011 },
+    ];
 
     this._onResize = this.resize.bind(this);
     this._onKeyDown = (e) => this.keys.add(e.code);
@@ -45,9 +66,6 @@ class GondolaPyrometerGame {
 
   init() {
     this.resize();
-    this.gondola.x = this.width * 0.5;
-    this.gondola.y = this.height * 0.45;
-
     window.addEventListener("resize", this._onResize);
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);
@@ -85,79 +103,455 @@ class GondolaPyrometerGame {
     requestAnimationFrame(this._loop);
   }
 
-  update(dt) {
-    const speed = 220;
-    let ax = 0;
-    let ay = 0;
+  getCableY(t, baseOffset = 0) {
+    // Gentle catenary curve across the valley
+    const sag = Math.sin(t * Math.PI) * (this.height * 0.07);
+    const slope = (t - 0.5) * (this.height * 0.06);
+    return this.height * 0.3 + sag - slope + baseOffset;
+  }
 
+  update(dt) {
+    let ax = 0;
     if (this.keys.has("ArrowLeft") || this.keys.has("KeyA")) ax -= 1;
     if (this.keys.has("ArrowRight") || this.keys.has("KeyD")) ax += 1;
-    if (this.keys.has("ArrowUp") || this.keys.has("KeyW")) ay -= 1;
-    if (this.keys.has("ArrowDown") || this.keys.has("KeyS")) ay += 1;
 
-    this.gondola.vx = ax * speed;
-    this.gondola.vy = ay * speed;
+    this.gondola.vx = ax * 0.24;
+    this.gondola.t = Math.max(0.08, Math.min(0.92, this.gondola.t + this.gondola.vx * dt));
+    this.gondola.swayAngle = Math.sin(this.elapsed * 2.2) * 0.05 + ax * -0.09;
 
-    this.gondola.x = Math.max(40, Math.min(this.width - 40, this.gondola.x + this.gondola.vx * dt));
-    this.gondola.y = Math.max(60, Math.min(this.height - 60, this.gondola.y + this.gondola.vy * dt));
-    this.gondola.swayAngle = Math.sin(this.elapsed * 2) * 0.06 + (ax * -0.08);
+    // Simulate pyrometer reading fluctuating near kilns
+    const kilnProximity = Math.exp(-Math.pow((this.gondola.t - 0.58) * 4, 2));
+    this.gondola.temperature = 980 + kilnProximity * 260 + Math.sin(this.elapsed * 3.1) * 14;
+
+    // Update ambient cable cars
+    for (const car of this.ambientCars) {
+      car.t += car.speed * dt;
+      if (car.t > 0.94) car.t = 0.06;
+      if (car.t < 0.06) car.t = 0.94;
+    }
+
+    // Update clouds
+    for (const c of this.clouds) {
+      c.x += c.speed * dt;
+      if (c.x > 1.15) c.x = -0.15;
+    }
+
+    // Update conveyor items
+    for (const item of this.conveyorItems) {
+      item.offset = (item.offset + dt * 0.14) % 1;
+    }
+
+    // Spawn kiln smoke/ember particles
+    if (Math.random() < 0.35) {
+      const kilnX = this.width * (Math.random() < 0.5 ? 0.54 : 0.68);
+      const kilnY = this.height * 0.63;
+      this.particles.push({
+        x: kilnX + (Math.random() - 0.5) * 14,
+        y: kilnY,
+        vx: (Math.random() - 0.5) * 18 + 12,
+        vy: -35 - Math.random() * 35,
+        life: 1.0,
+        size: 4 + Math.random() * 8,
+        ember: Math.random() < 0.25,
+      });
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt * 0.55;
+      p.size += dt * 6;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
   }
 
   render() {
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.width, this.height);
+    const w = this.width;
+    const h = this.height;
 
-    // Background sky gradient
-    const bg = ctx.createLinearGradient(0, 0, 0, this.height);
-    bg.addColorStop(0, "#0b0e14");
-    bg.addColorStop(0.6, "#161d2b");
-    bg.addColorStop(1, "#2a1b18");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.clearRect(0, 0, w, h);
 
-    // Draw cable line
-    ctx.strokeStyle = "rgba(180, 200, 220, 0.35)";
-    ctx.lineWidth = 2;
+    this.drawSky(ctx, w, h);
+    this.drawMountains(ctx, w, h);
+    this.drawBackgroundTramway(ctx, w, h);
+    this.drawIndustrialZone(ctx, w, h);
+    this.drawParticles(ctx);
+    this.drawMainTramway(ctx, w, h);
+    this.drawPyrometerBeam(ctx, w, h);
+    this.drawArcadeHUD(ctx, w, h);
+  }
+
+  drawSky(ctx, w, h) {
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.8);
+    sky.addColorStop(0, "#0b132b");
+    sky.addColorStop(0.45, "#1c2541");
+    sky.addColorStop(0.85, "#3a506b");
+    sky.addColorStop(1, "#ff9e64");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Glowing alpine sun
+    const sunX = w * 0.78;
+    const sunY = h * 0.22;
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 110);
+    sunGlow.addColorStop(0, "rgba(255, 240, 190, 0.95)");
+    sunGlow.addColorStop(0.3, "rgba(255, 180, 100, 0.4)");
+    sunGlow.addColorStop(1, "rgba(255, 140, 80, 0)");
+    ctx.fillStyle = sunGlow;
     ctx.beginPath();
-    ctx.moveTo(0, this.gondola.y - 36);
-    ctx.lineTo(this.width, this.gondola.y - 36);
+    ctx.arc(sunX, sunY, 110, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clouds
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    for (const c of this.clouds) {
+      const cx = c.x * w;
+      const cy = c.y * h;
+      const s = c.scale * 36;
+      ctx.beginPath();
+      ctx.arc(cx, cy, s, 0, Math.PI * 2);
+      ctx.arc(cx + s * 0.9, cy - s * 0.2, s * 0.8, 0, Math.PI * 2);
+      ctx.arc(cx + s * 1.7, cy + s * 0.1, s * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  drawMountains(ctx, w, h) {
+    // Far snowy range
+    this.drawMountainLayer(
+      ctx,
+      w,
+      h,
+      [
+        [0, 0.68],
+        [0.14, 0.36],
+        [0.28, 0.54],
+        [0.44, 0.28],
+        [0.62, 0.5],
+        [0.78, 0.32],
+        [0.92, 0.48],
+        [1.0, 0.42],
+      ],
+      "#2b3a55",
+      "#dbeafe"
+    );
+
+    // Midground alpine peaks
+    this.drawMountainLayer(
+      ctx,
+      w,
+      h,
+      [
+        [0, 0.76],
+        [0.12, 0.52],
+        [0.26, 0.66],
+        [0.4, 0.46],
+        [0.56, 0.68],
+        [0.72, 0.48],
+        [0.88, 0.64],
+        [1.0, 0.56],
+      ],
+      "#1e293b",
+      "#93c5fd"
+    );
+  }
+
+  drawMountainLayer(ctx, w, h, points, bodyColor, snowColor) {
+    ctx.fillStyle = bodyColor;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (const [px, py] of points) {
+      ctx.lineTo(px * w, py * h);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snowcaps on peaks
+    ctx.fillStyle = snowColor;
+    for (let i = 1; i < points.length - 1; i += 2) {
+      const [px, py] = points[i];
+      const [lx, ly] = points[i - 1];
+      const [rx, ry] = points[i + 1];
+      ctx.beginPath();
+      ctx.moveTo(px * w, py * h);
+      ctx.lineTo((px + (lx - px) * 0.32) * w, (py + (ly - py) * 0.32) * h);
+      ctx.lineTo(px * w, (py + 0.05) * h);
+      ctx.lineTo((px + (rx - px) * 0.32) * w, (py + (ry - py) * 0.32) * h);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  drawBackgroundTramway(ctx, w, h) {
+    ctx.strokeStyle = "rgba(203, 213, 225, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i <= 30; i++) {
+      const t = i / 30;
+      const x = t * w;
+      const y = this.getCableY(t, -28);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
     ctx.stroke();
 
-    // Draw gondola
-    ctx.save();
-    ctx.translate(this.gondola.x, this.gondola.y);
-    ctx.rotate(this.gondola.swayAngle);
+    for (const car of this.ambientCars) {
+      const x = car.t * w;
+      const y = this.getCableY(car.t, -28) + 22;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(0, -8);
+      ctx.stroke();
 
-    // Hanger
-    ctx.strokeStyle = "#8fa3bf";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, -36);
-    ctx.lineTo(0, -12);
-    ctx.stroke();
+      ctx.fillStyle = car.color;
+      ctx.fillRect(-13, -8, 26, 16);
+      ctx.fillStyle = "#e0f2fe";
+      ctx.fillRect(-8, -4, 16, 7);
+      ctx.restore();
+    }
+  }
 
-    // Cabin
-    ctx.fillStyle = "#e07a38";
-    ctx.strokeStyle = "#ffd199";
+  drawIndustrialZone(ctx, w, h) {
+    const groundY = h * 0.78;
+
+    // Industrial platform / mountain ledge
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(0, groundY, w, h - groundY);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(0, groundY, w, 6);
+
+    // Two industrial kilns
+    this.drawKiln(ctx, w * 0.54, groundY, 76, 110);
+    this.drawKiln(ctx, w * 0.68, groundY, 84, 125);
+
+    // Moving conveyor belt leading into kilns
+    const convX = w * 0.16;
+    const convW = w * 0.36;
+    const convY = groundY - 22;
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#64748b";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(-24, -12, 48, 28, 6);
+    ctx.roundRect(convX, convY, convW, 18, 9);
     ctx.fill();
     ctx.stroke();
 
-    // Window
-    ctx.fillStyle = "#9be7ff";
-    ctx.fillRect(-14, -6, 28, 12);
+    // Animated rollers
+    ctx.fillStyle = "#94a3b8";
+    const rollerCount = 9;
+    for (let i = 0; i < rollerCount; i++) {
+      const rx = convX + 12 + (i / (rollerCount - 1)) * (convW - 24);
+      ctx.beginPath();
+      ctx.arc(rx, convY + 9, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moving ore/ingot blocks
+    for (const item of this.conveyorItems) {
+      const ix = convX + 14 + item.offset * (convW - 28);
+      ctx.fillStyle = item.hot ? "#f97316" : "#64748b";
+      ctx.fillRect(ix - 8, convY - 12, 16, 12);
+      if (item.hot) {
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(ix - 5, convY - 9, 10, 4);
+      }
+    }
+  }
+
+  drawKiln(ctx, cx, groundY, kw, kh) {
+    // Smokestack
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(cx - 10, groundY - kh - 36, 20, 40);
+
+    // Kiln body
+    ctx.fillStyle = "#475569";
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - kw / 2, groundY - kh, kw, kh, [14, 14, 0, 0]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing furnace mouth
+    const flicker = 0.85 + Math.sin(this.elapsed * 14 + cx) * 0.15;
+    const glow = ctx.createRadialGradient(cx, groundY - 26, 4, cx, groundY - 26, 36);
+    glow.addColorStop(0, `rgba(254, 240, 138, ${flicker})`);
+    glow.addColorStop(0.5, `rgba(249, 115, 22, ${0.8 * flicker})`);
+    glow.addColorStop(1, "rgba(239, 68, 68, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, groundY - 26, 36, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#fb923c";
+    ctx.beginPath();
+    ctx.roundRect(cx - 16, groundY - 40, 32, 40, [12, 12, 0, 0]);
+    ctx.fill();
+  }
+
+  drawParticles(ctx) {
+    for (const p of this.particles) {
+      ctx.fillStyle = p.ember
+        ? `rgba(251, 146, 60, ${p.life})`
+        : `rgba(148, 163, 184, ${p.life * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  drawMainTramway(ctx, w, h) {
+    // Support towers
+    for (const tx of [w * 0.06, w * 0.94]) {
+      const ty = this.getCableY(tx / w);
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(tx - 16, h * 0.78);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx + 16, h * 0.78);
+      ctx.stroke();
+
+      ctx.fillStyle = "#eab308";
+      ctx.beginPath();
+      ctx.arc(tx, ty, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Main cable
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      const x = t * w;
+      const y = this.getCableY(t);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Player Gondola
+    const gx = this.gondola.t * w;
+    const gy = this.getCableY(this.gondola.t) + 38;
+
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(this.gondola.swayAngle);
+
+    // Hanger arm
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -38);
+    ctx.lineTo(0, -14);
+    ctx.stroke();
+
+    // Cabin body (arcade orange/gold)
+    ctx.fillStyle = "#f97316";
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-28, -14, 56, 32, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cabin window
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.roundRect(-18, -8, 36, 14, 4);
+    ctx.fill();
+
+    // Pyrometer sensor pod underneath
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-8, 18, 16, 7);
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(0, 22, 3, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
+  }
 
-    // HUD
-    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-    ctx.font = "600 18px system-ui, sans-serif";
-    ctx.fillText("GONDOLA PYROMETER", 24, 36);
+  drawPyrometerBeam(ctx, w) {
+    if (!this.pointer.down && !this.keys.has("Space")) return;
+    const gx = this.gondola.t * w;
+    const gy = this.getCableY(this.gondola.t) + 60;
 
-    ctx.fillStyle = "rgba(255, 209, 153, 0.85)";
-    ctx.font = "13px monospace";
-    ctx.fillText(`TEMP: ${this.gondola.temperature.toFixed(1)} K  |  WASD / Arrows to move`, 24, 58);
+    ctx.save();
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.75)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(this.pointer.x || gx, this.pointer.y || this.height * 0.75);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawArcadeHUD(ctx, w, h) {
+    // Top-left arcade title & score
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(18, 16, 270, 64, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 18px system-ui, sans-serif";
+    ctx.fillText("GONDOLA PYROMETER", 32, 42);
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "700 13px monospace";
+    ctx.fillText(`SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  WASD / ARROWS`, 32, 64);
+
+    // Bottom-right Pyrometer Control Station
+    const panelW = 280;
+    const panelH = 96;
+    const px = w - panelW - 20;
+    const py = h - panelH - 18;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, panelW, panelH, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 11px monospace";
+    ctx.fillText("PYROMETER CONTROL STATION", px + 16, py + 22);
+
+    ctx.fillStyle = "#fb923c";
+    ctx.font = "800 24px monospace";
+    ctx.fillText(`${this.gondola.temperature.toFixed(1)} K`, px + 16, py + 54);
+
+    // Temperature bar gauge
+    const barX = px + 16;
+    const barY = py + 68;
+    const barW = panelW - 32;
+    const norm = Math.max(0, Math.min(1, (this.gondola.temperature - 900) / 400));
+
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(barX, barY, barW, 12);
+
+    const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+    barGrad.addColorStop(0, "#38bdf8");
+    barGrad.addColorStop(0.6, "#facc15");
+    barGrad.addColorStop(1, "#ef4444");
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(barX, barY, barW * norm, 12);
   }
 }
 
