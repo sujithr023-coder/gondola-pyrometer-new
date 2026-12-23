@@ -41,11 +41,44 @@ class GondolaPyrometerGame {
       score: 1250,
     };
 
-    // Ambient background cable cars
-    this.ambientCars = [
-      { t: 0.18, speed: 0.025, color: "#3b82f6" },
-      { t: 0.78, speed: -0.02, color: "#10b981" },
+    // Multiple overhead cable lines with animated gondola cabins
+    this.cableLines = [
+      {
+        yBase: 0.22,
+        sag: 0.05,
+        slope: 0.04,
+        color: "rgba(203, 213, 225, 0.35)",
+        width: 1.5,
+        scale: 0.65,
+        cabins: [
+          { t: 0.15, speed: 0.032, color: "#3b82f6" },
+          { t: 0.58, speed: 0.032, color: "#06b6d4" },
+          { t: 0.88, speed: 0.032, color: "#6366f1" },
+        ],
+      },
+      {
+        yBase: 0.32,
+        sag: 0.07,
+        slope: -0.05,
+        color: "rgba(226, 232, 240, 0.6)",
+        width: 2.2,
+        scale: 0.85,
+        cabins: [
+          { t: 0.24, speed: -0.04, color: "#10b981" },
+          { t: 0.72, speed: -0.04, color: "#14b8a6" },
+        ],
+      },
     ];
+
+    // Lightweight snowfall particles (pre-allocated for performance)
+    this.snowflakes = Array.from({ length: 75 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1 + Math.random() * 2.2,
+      vy: 0.04 + Math.random() * 0.06,
+      vx: -0.015 + Math.random() * 0.03,
+      alpha: 0.35 + Math.random() * 0.5,
+    }));
 
     // Conveyor ore blocks
     this.conveyorItems = Array.from({ length: 7 }, (_, i) => ({
@@ -175,11 +208,25 @@ class GondolaPyrometerGame {
     const kilnProximity = Math.exp(-Math.pow((this.gondola.t - 0.58) * 4, 2));
     this.gondola.temperature = 980 + kilnProximity * 260 + Math.sin(this.elapsed * 3.1) * 14;
 
-    // Update ambient cable cars
-    for (const car of this.ambientCars) {
-      car.t += car.speed * dt;
-      if (car.t > 0.94) car.t = 0.06;
-      if (car.t < 0.06) car.t = 0.94;
+    // Update multiple overhead cable lines & cabins
+    for (const line of this.cableLines) {
+      for (const car of line.cabins) {
+        car.t += car.speed * dt;
+        if (car.t > 0.96) car.t = 0.04;
+        if (car.t < 0.04) car.t = 0.96;
+      }
+    }
+
+    // Update snowfall
+    for (const flake of this.snowflakes) {
+      flake.x += (flake.vx + Math.sin(this.elapsed + flake.y * 10) * 0.008) * dt;
+      flake.y += flake.vy * dt;
+      if (flake.y > 1) {
+        flake.y = -0.02;
+        flake.x = Math.random();
+      }
+      if (flake.x > 1) flake.x = 0;
+      if (flake.x < 0) flake.x = 1;
     }
 
     // Update clouds
@@ -231,6 +278,7 @@ class GondolaPyrometerGame {
     this.drawIndustrialZone(ctx, w, h);
     this.drawPlayer(ctx);
     this.drawParticles(ctx);
+    this.drawSnow(ctx, w, h);
     this.drawMainTramway(ctx, w, h);
     this.drawPyrometerBeam(ctx, w, h);
     this.drawArcadeHUD(ctx, w, h);
@@ -339,36 +387,60 @@ class GondolaPyrometerGame {
   }
 
   drawBackgroundTramway(ctx, w, h) {
-    ctx.strokeStyle = "rgba(203, 213, 225, 0.35)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let i = 0; i <= 30; i++) {
-      const t = i / 30;
-      const x = t * w;
-      const y = this.getCableY(t, -28);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    for (const car of this.ambientCars) {
-      const x = car.t * w;
-      const y = this.getCableY(car.t, -28) + 22;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 2;
+    for (const line of this.cableLines) {
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = line.width;
       ctx.beginPath();
-      ctx.moveTo(0, -22);
-      ctx.lineTo(0, -8);
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24;
+        const x = t * w;
+        const y = h * line.yBase + Math.sin(t * Math.PI) * (h * line.sag) - (t - 0.5) * (h * line.slope);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
       ctx.stroke();
 
-      ctx.fillStyle = car.color;
-      ctx.fillRect(-13, -8, 26, 16);
-      ctx.fillStyle = "#e0f2fe";
-      ctx.fillRect(-8, -4, 16, 7);
-      ctx.restore();
+      for (const car of line.cabins) {
+        const x = car.t * w;
+        const cy = h * line.yBase + Math.sin(car.t * Math.PI) * (h * line.sag) - (car.t - 0.5) * (h * line.slope);
+        const sway = Math.sin(this.elapsed * 2.4 + car.t * 10) * 0.05;
+
+        ctx.save();
+        ctx.translate(x, cy);
+        ctx.scale(line.scale, line.scale);
+        ctx.rotate(sway);
+
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 22);
+        ctx.stroke();
+
+        ctx.fillStyle = car.color;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-18, 22, 36, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#e0f2fe";
+        ctx.fillRect(-11, 27, 22, 9);
+        ctx.restore();
+      }
     }
+  }
+
+  drawSnow(ctx, w, h) {
+    ctx.fillStyle = "#ffffff";
+    for (const flake of this.snowflakes) {
+      ctx.globalAlpha = flake.alpha;
+      ctx.beginPath();
+      ctx.arc(flake.x * w, flake.y * h, flake.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawIndustrialZone(ctx, w, h) {
