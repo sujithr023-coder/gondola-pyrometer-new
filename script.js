@@ -28,6 +28,7 @@ class GondolaPyrometerGame {
     this.reversalsEnabled = false;
     this.reversalInterval = 3;
     this.coreSensitivity = 1.0;
+    this.tempDriftRate = 1.0;
     this.gondolaSpeed = 0.35;
     this.stationCount = 1;
     this.player = {
@@ -280,6 +281,7 @@ class GondolaPyrometerGame {
       this.reversalsEnabled = false;
       this.reversalInterval = 3;
       this.coreSensitivity = 0.8;
+      this.tempDriftRate = 0.8;
       this.gondolaSpeed = 0.35;
       this.stationCount = 1;
       this.wind = { dir: 1, strength: 0.08, targetStrength: 0.08, gustTimer: 999 };
@@ -295,6 +297,7 @@ class GondolaPyrometerGame {
       this.reversalsEnabled = true;
       this.reversalInterval = 3;
       this.coreSensitivity = 1.0;
+      this.tempDriftRate = 1.0;
       this.gondolaSpeed = 0.42;
       this.stationCount = 2;
       this.wind = { dir: 1, strength: 0.32, targetStrength: 0.38, gustTimer: 5 };
@@ -322,13 +325,33 @@ class GondolaPyrometerGame {
       ];
       this.conveyorLanes[0].speed = 0.22;
       this.conveyorLanes[1].speed = 0.19;
+    } else if (lvl === 4) {
+      this.levelName = "Frozen Kiln Network";
+      this.objectiveTarget = 10;
+      this.reversalsEnabled = true;
+      this.reversalInterval = 2;
+      this.coreSensitivity = 1.85;
+      this.tempDriftRate = 2.2;
+      this.gondolaSpeed = 0.72;
+      this.stationCount = 3;
+      this.timeRemaining = 75;
+      this.wind = { dir: 1, strength: 0.72, targetStrength: 0.88, gustTimer: 2.8 };
+      this.kilnZones = [
+        { xRatio: 0.48, width: 68, height: 108, targetColor: "yellow", temp: 1180, safeMin: 1050, safeMax: 1235, criticalTemp: 1350, coreHealth: 100, progress: 0 },
+        { xRatio: 0.60, width: 72, height: 120, targetColor: "red", temp: 1165, safeMin: 1050, safeMax: 1235, criticalTemp: 1350, coreHealth: 100, progress: 0 },
+        { xRatio: 0.72, width: 72, height: 114, targetColor: "blue", temp: 1195, safeMin: 1050, safeMax: 1235, criticalTemp: 1350, coreHealth: 100, progress: 0 },
+        { xRatio: 0.84, width: 68, height: 104, targetColor: "yellow", temp: 1175, safeMin: 1050, safeMax: 1235, criticalTemp: 1350, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.25;
+      this.conveyorLanes[1].speed = 0.22;
     } else {
       this.levelName = `Alpine Sector ${lvl}`;
       this.objectiveTarget = 5 + lvl;
       this.reversalsEnabled = true;
       this.reversalInterval = 2;
-      this.coreSensitivity = 1.6;
-      this.gondolaSpeed = 0.6;
+      this.coreSensitivity = 1.85;
+      this.tempDriftRate = 2.2;
+      this.gondolaSpeed = 0.72;
       this.stationCount = 3;
       this.wind = { dir: 1, strength: 0.42, targetStrength: 0.5, gustTimer: 4.5 };
       this.kilnZones = [
@@ -590,7 +613,7 @@ class GondolaPyrometerGame {
         }
       } else {
         // Gradual heat buildup when unattended
-        kiln.temp += (6 + Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 8) * dt;
+        kiln.temp += (6 + Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 8) * this.tempDriftRate * dt;
       }
 
       // Fragile core health logic
