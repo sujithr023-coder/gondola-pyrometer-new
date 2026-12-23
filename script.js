@@ -263,6 +263,33 @@ class GondolaPyrometerGame {
     return this.height * 0.3 + sag - slope + baseOffset;
   }
 
+  resolveSolidCollisions(groundY) {
+    const pw = this.player.width * 0.5;
+    const ph = 12; // player foot hitbox height
+    for (const kiln of this.kilnZones) {
+      const kx = this.width * kiln.xRatio;
+      const kw = kiln.width * 0.5;
+      const kyTop = groundY - 6;
+      const kyBot = groundY + 18;
+
+      const dx = this.player.x - kx;
+      const pyCenter = this.player.y - ph * 0.5;
+      const kyCenter = (kyTop + kyBot) * 0.5;
+      const dy = pyCenter - kyCenter;
+
+      const overlapX = pw + kw - Math.abs(dx);
+      const overlapY = ph * 0.5 + (kyBot - kyTop) * 0.5 - Math.abs(dy);
+
+      if (overlapX > 0 && overlapY > 0) {
+        if (overlapX < overlapY) {
+          this.player.x += dx >= 0 ? overlapX : -overlapX;
+        } else {
+          this.player.y += dy >= 0 ? overlapY : -overlapY;
+        }
+      }
+    }
+  }
+
   update(dt) {
     if (this.gameOver) return;
 
@@ -319,6 +346,9 @@ class GondolaPyrometerGame {
 
     this.player.x = Math.max(minX, Math.min(maxX, this.player.x));
     this.player.y = Math.max(minY, Math.min(maxY, this.player.y));
+
+    // Solid AABB collision resolution against kiln bases (smooth edge sliding)
+    this.resolveSolidCollisions(groundY);
 
     // Gondola gently patrols along the tramway (affected by crosswind sway)
     this.gondola.t = 0.5 + Math.sin(this.elapsed * 0.35) * 0.36;
