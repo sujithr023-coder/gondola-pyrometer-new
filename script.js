@@ -20,6 +20,10 @@ class GondolaPyrometerGame {
 
     // Playable character operating the pyrometer station
     this.activationCount = 0;
+    this.level = 1;
+    this.levelActivations = 0;
+    this.objectiveTarget = 5;
+    this.timeRemaining = 90;
     this.player = {
       x: 0,
       y: 0,
@@ -202,6 +206,10 @@ class GondolaPyrometerGame {
     this.gameOverReason = "";
     this.gondola.score = 0;
     this.activationCount = 0;
+    this.level = 1;
+    this.levelActivations = 0;
+    this.objectiveTarget = 5;
+    this.timeRemaining = 90;
     this.wind = { dir: 1, strength: 0.25, targetStrength: 0.25, gustTimer: 6 };
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
@@ -293,6 +301,13 @@ class GondolaPyrometerGame {
   update(dt) {
     if (this.gameOver) return;
 
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.timeRemaining <= 0) {
+      this.gameOver = true;
+      this.gameOverReason = "Time Expired!";
+      return;
+    }
+
     // Playable character movement (WASD / Arrow keys)
     let moveX = 0;
     let moveY = 0;
@@ -379,7 +394,21 @@ class GondolaPyrometerGame {
           if (kiln.progress >= 1) {
             this.gondola.score += 250;
             this.activationCount += 1;
+            this.levelActivations += 1;
             kiln.progress = 0;
+            if (this.levelActivations >= this.objectiveTarget) {
+              this.level += 1;
+              this.levelActivations = 0;
+              this.objectiveTarget += 2;
+              this.timeRemaining = Math.min(120, this.timeRemaining + 30);
+              this.feedbackPopups.push({
+                x: this.width * 0.5,
+                y: this.height * 0.25,
+                text: `LEVEL ${this.level}! +30s`,
+                color: "#fef08a",
+                life: 1.4,
+              });
+            }
             this.stationFlash = { color: "#22c55e", timer: 0.45 };
             this.feedbackPopups.push({
               x: kx,
@@ -1142,34 +1171,48 @@ class GondolaPyrometerGame {
   }
 
   drawArcadeHUD(ctx, w, h) {
-    // Top-left arcade title & score
-    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    // Top-left: Level, Score, Time, Activations, Objective Progress
+    const leftW = Math.min(340, w * 0.44);
+    const leftH = 92;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
     ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(18, 16, 270, 64, 10);
+    ctx.roundRect(16, 14, leftW, leftH, 10);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = "#fef08a";
-    ctx.font = "900 18px system-ui, sans-serif";
-    ctx.fillText("GONDOLA PYROMETER", 32, 42);
+    ctx.font = "900 16px system-ui, sans-serif";
+    ctx.fillText(`GONDOLA PYROMETER  •  LVL ${this.level}`, 28, 36);
 
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "700 13px monospace";
+    const mins = Math.floor(this.timeRemaining / 60);
+    const secs = Math.floor(this.timeRemaining % 60).toString().padStart(2, "0");
+    ctx.fillStyle = this.timeRemaining < 15 ? "#f87171" : "#38bdf8";
+    ctx.font = "700 12px monospace";
     ctx.fillText(
-      `SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  ACT: ${this.activationCount}`,
-      32,
-      64
+      `SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  TIME: ${mins}:${secs}  |  ACT: ${this.activationCount}`,
+      28,
+      56
     );
 
-    // Top-right Wind Direction & Strength Meter
-    const windW = 210;
-    const windH = 64;
-    const wx = w - windW - 18;
-    const wy = 16;
+    // Objective progress bar
+    const objPct = Math.min(1, this.levelActivations / this.objectiveTarget);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "700 11px monospace";
+    ctx.fillText(`OBJECTIVE: ${this.levelActivations}/${this.objectiveTarget} REGULATED`, 28, 76);
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(28, 82, leftW - 24, 8);
+    ctx.fillStyle = "#22c55e";
+    ctx.fillRect(28, 82, (leftW - 24) * objPct, 8);
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    // Top-right: Wind Strength & Conveyor Direction
+    const windW = Math.min(250, w * 0.34);
+    const windH = 82;
+    const wx = w - windW - 16;
+    const wy = 14;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
     ctx.strokeStyle = this.wind.strength > 0.65 ? "#ef4444" : "#38bdf8";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1181,22 +1224,28 @@ class GondolaPyrometerGame {
     const windSpeed = Math.round(this.wind.strength * 45);
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "800 12px monospace";
-    ctx.fillText(`CROSSWIND ${dirArrow} ${windSpeed} m/s`, wx + 14, wy + 24);
+    ctx.fillText(`WIND ${dirArrow} ${windSpeed} m/s`, wx + 14, wy + 24);
 
     // Wind strength meter bar
     const wBarX = wx + 14;
-    const wBarY = wy + 36;
+    const wBarY = wy + 32;
     const wBarW = windW - 28;
     ctx.fillStyle = "#1e293b";
-    ctx.fillRect(wBarX, wBarY, wBarW, 10);
+    ctx.fillRect(wBarX, wBarY, wBarW, 8);
     ctx.fillStyle = this.wind.strength > 0.7 ? "#ef4444" : this.wind.strength > 0.4 ? "#facc15" : "#38bdf8";
-    ctx.fillRect(wBarX, wBarY, wBarW * this.wind.strength, 10);
+    ctx.fillRect(wBarX, wBarY, wBarW * this.wind.strength, 8);
 
-    // Bottom-right Pyrometer Control Station
-    const panelW = 300;
-    const panelH = 116;
-    const px = w - panelW - 20;
-    const py = h - panelH - 18;
+    // Conveyor direction indicator
+    const convDir = this.conveyorLanes[0].targetDir > 0 ? ">>> RIGHT" : "<<< LEFT";
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 11px monospace";
+    ctx.fillText(`CONVEYOR: ${convDir}`, wx + 14, wy + 62);
+
+    // Bottom-right: Pyrometer Control Station (Kiln Temp + Fragile Core Condition)
+    const panelW = Math.min(310, w * 0.42);
+    const panelH = 128;
+    const px = w - panelW - 16;
+    const py = h - panelH - 16;
     const activeChannel = this.filamentChannels[this.activeChannelIndex];
 
     ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
@@ -1213,11 +1262,11 @@ class GondolaPyrometerGame {
 
     // Three filament channel pills (clickable)
     this.channelPillBounds = [];
+    const pillW = Math.floor((panelW - 40) / 3);
     for (let i = 0; i < this.filamentChannels.length; i++) {
       const ch = this.filamentChannels[i];
-      const pillX = px + 14 + i * 92;
+      const pillX = px + 14 + i * (pillW + 6);
       const pillY = py + 28;
-      const pillW = 84;
       const pillH = 20;
       this.channelPillBounds.push({ x: pillX, y: pillY, w: pillW, h: pillH });
       const isSelected = i === this.activeChannelIndex;
@@ -1232,28 +1281,40 @@ class GondolaPyrometerGame {
 
       ctx.fillStyle = isSelected ? "#0f172a" : ch.color;
       ctx.font = "800 10px monospace";
-      ctx.fillText(`[${ch.key}] ${ch.label}`, pillX + 8, pillY + 14);
+      ctx.fillText(`[${ch.key}] ${ch.label}`, pillX + 6, pillY + 14);
     }
 
+    // Kiln temperature & Fragile core condition
+    const minCore = Math.min(...this.kilnZones.map((k) => k.coreHealth));
     ctx.fillStyle = "#fb923c";
-    ctx.font = "800 22px monospace";
-    ctx.fillText(`${this.gondola.temperature.toFixed(1)} K`, px + 14, py + 76);
+    ctx.font = "800 18px monospace";
+    ctx.fillText(`KILN: ${this.gondola.temperature.toFixed(0)} K`, px + 14, py + 72);
+
+    ctx.fillStyle = minCore > 60 ? "#4ade80" : minCore > 30 ? "#facc15" : "#f87171";
+    ctx.font = "800 14px monospace";
+    ctx.fillText(`CORE: ${Math.round(minCore)}%`, px + panelW - 102, py + 72);
 
     // Temperature bar gauge
     const barX = px + 14;
-    const barY = py + 88;
+    const barY = py + 84;
     const barW = panelW - 28;
-    const norm = Math.max(0, Math.min(1, (this.gondola.temperature - 900) / 400));
+    const norm = Math.max(0, Math.min(1, (this.gondola.temperature - 900) / 480));
 
     ctx.fillStyle = "#1e293b";
-    ctx.fillRect(barX, barY, barW, 12);
+    ctx.fillRect(barX, barY, barW, 10);
 
     const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
     barGrad.addColorStop(0, "#38bdf8");
     barGrad.addColorStop(0.6, "#facc15");
     barGrad.addColorStop(1, "#ef4444");
     ctx.fillStyle = barGrad;
-    ctx.fillRect(barX, barY, barW * norm, 12);
+    ctx.fillRect(barX, barY, barW * norm, 10);
+
+    // Fragile core condition bar
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(barX, barY + 16, barW, 8);
+    ctx.fillStyle = minCore > 60 ? "#22c55e" : minCore > 30 ? "#facc15" : "#ef4444";
+    ctx.fillRect(barX, barY + 16, barW * (minCore / 100), 8);
   }
 }
 
