@@ -13,6 +13,7 @@ class GondolaPyrometerGame {
     this.elapsed = 0;
     this.isRunning = false;
     this.gameOver = false;
+    this.gameWon = false;
     this.gameOverReason = "";
 
     this.keys = new Set();
@@ -344,6 +345,26 @@ class GondolaPyrometerGame {
       ];
       this.conveyorLanes[0].speed = 0.25;
       this.conveyorLanes[1].speed = 0.22;
+    } else if (lvl === 5) {
+      this.levelName = "Ultimate Pyrometer Challenge";
+      this.objectiveTarget = 12;
+      this.reversalsEnabled = true;
+      this.reversalInterval = 2;
+      this.coreSensitivity = 2.1;
+      this.tempDriftRate = 2.4;
+      this.gondolaSpeed = 0.85;
+      this.stationCount = 3;
+      this.timeRemaining = 80;
+      this.wind = { dir: -1, strength: 0.85, targetStrength: 0.98, gustTimer: 2.2 };
+      this.kilnZones = [
+        { xRatio: 0.44, width: 60, height: 104, targetColor: "red", temp: 1185, safeMin: 1050, safeMax: 1230, criticalTemp: 1340, coreHealth: 100, progress: 0 },
+        { xRatio: 0.54, width: 62, height: 114, targetColor: "blue", temp: 1170, safeMin: 1050, safeMax: 1230, criticalTemp: 1340, coreHealth: 100, progress: 0 },
+        { xRatio: 0.64, width: 64, height: 122, targetColor: "yellow", temp: 1195, safeMin: 1050, safeMax: 1230, criticalTemp: 1340, coreHealth: 100, progress: 0 },
+        { xRatio: 0.74, width: 62, height: 112, targetColor: "red", temp: 1180, safeMin: 1050, safeMax: 1230, criticalTemp: 1340, coreHealth: 100, progress: 0 },
+        { xRatio: 0.84, width: 60, height: 102, targetColor: "blue", temp: 1190, safeMin: 1050, safeMax: 1230, criticalTemp: 1340, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.28;
+      this.conveyorLanes[1].speed = 0.25;
     } else {
       this.levelName = `Alpine Sector ${lvl}`;
       this.objectiveTarget = 5 + lvl;
@@ -366,6 +387,7 @@ class GondolaPyrometerGame {
 
   resetGame() {
     this.gameOver = false;
+    this.gameWon = false;
     this.gameOverReason = "";
     this.gondola.score = 0;
     this.activationCount = 0;
@@ -558,6 +580,14 @@ class GondolaPyrometerGame {
             this.playMatchSound();
             if (this.levelActivations >= this.objectiveTarget) {
               const completedLvl = this.level;
+              if (completedLvl >= 5) {
+                this.gameWon = true;
+                this.gameOver = true;
+                this.gameOverReason = "ALL 5 KILN ZONES STABILIZED!";
+                this.levelFlash = 1.0;
+                this.playLevelUpSound();
+                return;
+              }
               this.setupLevel(this.level + 1);
               this.timeRemaining = Math.min(120, this.timeRemaining + 30);
               this.levelFlash = 1.0;
@@ -1328,9 +1358,9 @@ class GondolaPyrometerGame {
 
     ctx.save();
     ctx.textAlign = "center";
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = this.gameWon ? "#4ade80" : "#ef4444";
     ctx.font = "900 42px system-ui, sans-serif";
-    ctx.fillText("CORE OVERHEAT", w / 2, h / 2 - 32);
+    ctx.fillText(this.gameWon ? "VICTORY!" : "CORE OVERHEAT", w / 2, h / 2 - 32);
 
     ctx.fillStyle = "#f8fafc";
     ctx.font = "700 18px monospace";
