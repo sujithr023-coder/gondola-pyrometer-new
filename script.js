@@ -12,6 +12,8 @@ class GondolaPyrometerGame {
     this.lastTime = 0;
     this.elapsed = 0;
     this.isRunning = false;
+    this.gameOver = false;
+    this.gameOverReason = "";
 
     this.keys = new Set();
     this.pointer = { x: 0, y: 0, down: false };
@@ -102,11 +104,11 @@ class GondolaPyrometerGame {
     ];
     this.activeChannelIndex = 0;
 
-    // Industrial kiln zones with target filament colors
+    // Industrial kiln zones with target filament colors & temperature tracking
     this.kilnZones = [
-      { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1180, regulated: false, progress: 0 },
-      { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1090, regulated: false, progress: 0 },
-      { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1210, regulated: false, progress: 0 },
+      { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
+      { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
+      { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
     ];
 
     // Visual feedback for correct & incorrect matches
@@ -116,6 +118,10 @@ class GondolaPyrometerGame {
     this._onResize = this.resize.bind(this);
     this._onKeyDown = (e) => {
       this.keys.add(e.code);
+      if (this.gameOver && e.code === "KeyR") {
+        this.resetGame();
+        return;
+      }
       if (e.code === "Digit1") this.activeChannelIndex = 0;
       if (e.code === "Digit2") this.activeChannelIndex = 1;
       if (e.code === "Digit3") this.activeChannelIndex = 2;
@@ -129,6 +135,10 @@ class GondolaPyrometerGame {
       this.pointer.y = e.clientY - rect.top;
     };
     this._onPointerDown = (e) => {
+      if (this.gameOver) {
+        this.resetGame();
+        return;
+      }
       const rect = this.canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
@@ -150,6 +160,21 @@ class GondolaPyrometerGame {
       this.pointer.down = false;
     };
     this._loop = this.loop.bind(this);
+  }
+
+  resetGame() {
+    this.gameOver = false;
+    this.gameOverReason = "";
+    this.gondola.score = 0;
+    this.feedbackPopups = [];
+    this.stationFlash = { color: null, timer: 0 };
+    const startTemps = [1140, 1110, 1170];
+    const startColors = ["red", "blue", "yellow"];
+    this.kilnZones.forEach((k, i) => {
+      k.temp = startTemps[i];
+      k.targetColor = startColors[i];
+      k.progress = 0;
+    });
   }
 
   init() {
@@ -201,6 +226,8 @@ class GondolaPyrometerGame {
   }
 
   update(dt) {
+    if (this.gameOver) return;
+
     // Playable character movement (WASD / Arrow keys)
     let moveX = 0;
     let moveY = 0;
@@ -280,23 +307,29 @@ class GondolaPyrometerGame {
             kiln.targetColor = nextChoices[Math.floor(Math.random() * nextChoices.length)];
           }
         } else {
-          // Mismatched filament destabilizes temperature
-          kiln.temp += 45 * dt;
+          // Mismatched filament increases overheating risk
+          kiln.temp += 110 * dt;
           kiln.progress = Math.max(0, kiln.progress - dt * 0.5);
           if (Math.random() < 0.08) {
             this.stationFlash = { color: "#ef4444", timer: 0.25 };
             this.feedbackPopups.push({
               x: kx,
               y: this.height * 0.78 - kiln.height - 20,
-              text: "WRONG COLOR!",
+              text: "OVERHEATING!",
               color: "#f87171",
               life: 0.8,
             });
           }
         }
       } else {
-        // Natural drift
-        kiln.temp += Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 12 * dt;
+        // Gradual heat buildup when unattended
+        kiln.temp += (6 + Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 8) * dt;
+      }
+
+      if (kiln.temp >= kiln.criticalTemp) {
+        kiln.temp = kiln.criticalTemp;
+        this.gameOver = true;
+        this.gameOverReason = `Fragile Core Overheated (${kiln.criticalTemp} K)!`;
       }
     }
 
@@ -390,6 +423,7 @@ class GondolaPyrometerGame {
     this.drawPyrometerBeam(ctx, w, h);
     this.drawFeedbackPopups(ctx);
     this.drawArcadeHUD(ctx, w, h);
+    if (this.gameOver) this.drawGameOver(ctx, w, h);
   }
 
   drawSky(ctx, w, h) {
@@ -655,6 +689,35 @@ class GondolaPyrometerGame {
     ctx.beginPath();
     ctx.roundRect(cx - 16, groundY - 40, 32, 40, [12, 12, 0, 0]);
     ctx.fill();
+
+    // Per-kiln temperature meter & safe operating range
+    const meterW = kw - 16;
+    const meterH = 8;
+    const meterX = cx - meterW / 2;
+    const meterY = groundY - kh + 44;
+    const minT = 950;
+    const maxT = kiln.criticalTemp;
+    const normT = Math.max(0, Math.min(1, (kiln.temp - minT) / (maxT - minT)));
+    const safeStart = (kiln.safeMin - minT) / (maxT - minT);
+    const safeEnd = (kiln.safeMax - minT) / (maxT - minT);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(meterX, meterY, meterW, meterH);
+
+    // Safe operating range band
+    ctx.fillStyle = "rgba(34, 197, 94, 0.35)";
+    ctx.fillRect(meterX + safeStart * meterW, meterY, (safeEnd - safeStart) * meterW, meterH);
+
+    // Current temperature fill
+    const isDanger = kiln.temp > kiln.safeMax;
+    ctx.fillStyle = isDanger ? "#ef4444" : "#38bdf8";
+    ctx.fillRect(meterX, meterY + 2, normT * meterW, meterH - 4);
+
+    ctx.fillStyle = isDanger ? "#fca5a5" : "#cbd5e1";
+    ctx.font = "700 10px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(`${Math.round(kiln.temp)}K`, cx, meterY + 20);
+    ctx.textAlign = "left";
   }
 
   drawPlayer(ctx) {
@@ -836,6 +899,30 @@ class GondolaPyrometerGame {
       ctx.fillStyle = fp.color;
       ctx.fillText(fp.text, fp.x, fp.y);
     }
+    ctx.restore();
+  }
+
+  drawGameOver(ctx, w, h) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ef4444";
+    ctx.font = "900 42px system-ui, sans-serif";
+    ctx.fillText("CORE OVERHEAT", w / 2, h / 2 - 32);
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "700 18px monospace";
+    ctx.fillText(this.gameOverReason, w / 2, h / 2 + 8);
+
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "800 22px monospace";
+    ctx.fillText(`FINAL SCORE: ${this.gondola.score}`, w / 2, h / 2 + 44);
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "700 14px monospace";
+    ctx.fillText("PRESS [R] OR CLICK TO RESTART", w / 2, h / 2 + 82);
     ctx.restore();
   }
 
