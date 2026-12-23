@@ -12,10 +12,13 @@ class GondolaPyrometerGame {
     this.lastTime = 0;
     this.elapsed = 0;
     this.isRunning = false;
-    this.screen = "menu"; // "menu" | "playing"
+    this.screen = "main"; // "main" | "menu" | "instructions" | "credits" | "playing"
+    this.isPaused = false;
+    this.soundEnabled = true;
     this.gameOver = false;
     this.gameWon = false;
     this.gameOverReason = "";
+    this.uiButtons = [];
 
     // Five-level progression & localStorage persistence
     this.levelMeta = [
@@ -192,6 +195,15 @@ class GondolaPyrometerGame {
         if (num >= 1 && num <= 5 && num <= this.unlockedLevel) {
           this.startLevel(num);
         }
+        if (e.code === "Escape") this.screen = "main";
+        return;
+      }
+      if (this.screen === "instructions" || this.screen === "credits") {
+        if (e.code === "Escape") this.screen = "main";
+        return;
+      }
+      if (this.screen === "playing" && !this.gameOver && (e.code === "Escape" || e.code === "KeyP")) {
+        this.isPaused = !this.isPaused;
         return;
       }
       if (this.gameOver && e.code === "KeyR") {
@@ -199,11 +211,7 @@ class GondolaPyrometerGame {
         return;
       }
       if (this.gameOver && e.code === "KeyM") {
-        this.screen = "menu";
-        return;
-      }
-      if (e.code === "Escape") {
-        this.screen = "menu";
+        this.screen = "main";
         return;
       }
       if (e.code === "Digit1") this.activeChannelIndex = 0;
@@ -226,7 +234,23 @@ class GondolaPyrometerGame {
       this.pointer.x = px;
       this.pointer.y = py;
 
+      if (this.screen === "main" || this.screen === "instructions" || this.screen === "credits") {
+        for (const btn of this.uiButtons) {
+          if (px >= btn.x && px <= btn.x + btn.w && py >= btn.y && py <= btn.y + btn.h) {
+            btn.action();
+            return;
+          }
+        }
+        return;
+      }
+
       if (this.screen === "menu") {
+        for (const btn of this.uiButtons) {
+          if (px >= btn.x && px <= btn.x + btn.w && py >= btn.y && py <= btn.y + btn.h) {
+            btn.action();
+            return;
+          }
+        }
         for (const card of this.levelCardBounds) {
           if (px >= card.x && px <= card.x + card.w && py >= card.y && py <= card.y + card.h) {
             if (card.id <= this.unlockedLevel) {
@@ -240,7 +264,7 @@ class GondolaPyrometerGame {
         return;
       }
 
-      if (this.gameOver) {
+      if (this.isPaused || this.gameOver) {
         for (const btn of this.endScreenButtons) {
           if (px >= btn.x && px <= btn.x + btn.w && py >= btn.y && py <= btn.y + btn.h) {
             btn.action();
@@ -278,7 +302,7 @@ class GondolaPyrometerGame {
   }
 
   playTone(freq, duration, type = "square", gainVal = 0.08, endFreq = null) {
-    if (!this.audioCtx) return;
+    if (!this.soundEnabled || !this.audioCtx) return;
     const now = this.audioCtx.currentTime;
     const osc = this.audioCtx.createOscillator();
     const gain = this.audioCtx.createGain();
@@ -351,6 +375,7 @@ class GondolaPyrometerGame {
   }
 
   startLevel(lvl) {
+    this.isPaused = false;
     this.gameOver = false;
     this.gameWon = false;
     this.gameOverReason = "";
@@ -566,7 +591,7 @@ class GondolaPyrometerGame {
   }
 
   update(dt) {
-    if (this.screen !== "playing" || this.gameOver) return;
+    if (this.screen !== "playing" || this.isPaused || this.gameOver) return;
 
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     if (this.timeRemaining <= 0) {
@@ -886,8 +911,32 @@ class GondolaPyrometerGame {
     this.drawParticles(ctx);
     this.drawSnow(ctx, w, h);
     this.drawMainTramway(ctx, w, h);
+    if (this.screen === "main") {
+      this.drawMainMenu(ctx, w, h);
+      return;
+    }
     if (this.screen === "menu") {
       this.drawLevelSelect(ctx, w, h);
+      return;
+    }
+    if (this.screen === "instructions") {
+      this.drawInfoScreen(ctx, w, h, "INSTRUCTIONS", [
+        "MOVE OPERATOR: WASD or Arrow Keys",
+        "SELECT FILAMENT: Keys 1 / 2 / 3 or Click Pills",
+        "FIRE PYROMETER: Hold SPACE or Click near a Kiln",
+        "MATCH KILN COLOR: Stabilize temp & protect Fragile Cores",
+        "CONVEYOR REVERSAL: Watch warnings every 2-3 activations",
+        "PAUSE GAME: Press ESC or P",
+      ]);
+      return;
+    }
+    if (this.screen === "credits") {
+      this.drawInfoScreen(ctx, w, h, "CREDITS", [
+        "GONDOLA PYROMETER",
+        "2D HTML5 Canvas Arcade Game",
+        "Built with Vanilla JavaScript & Web Audio API",
+        "Thanks for playing!",
+      ]);
       return;
     }
     this.drawPyrometerBeam(ctx, w, h);
@@ -897,6 +946,7 @@ class GondolaPyrometerGame {
       ctx.fillStyle = `rgba(254, 240, 138, ${this.levelFlash * 0.22})`;
       ctx.fillRect(0, 0, w, h);
     }
+    if (this.isPaused) this.drawPauseMenu(ctx, w, h);
     if (this.gameOver) this.drawGameOver(ctx, w, h);
   }
 
@@ -1446,6 +1496,135 @@ class GondolaPyrometerGame {
     ctx.restore();
   }
 
+  drawMainMenu(ctx, w, h) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 44px system-ui, sans-serif";
+    ctx.fillText("GONDOLA PYROMETER", w / 2, h * 0.2);
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "700 13px monospace";
+    ctx.fillText("AERIAL TRAMWAY THERMAL REGULATION ARCADE", w / 2, h * 0.2 + 28);
+
+    this.uiButtons = [];
+    const btnW = Math.min(280, w - 48);
+    const btnH = 44;
+    const startY = h * 0.32;
+    const gap = 14;
+    const bx = w / 2 - btnW / 2;
+
+    const items = [
+      { label: "START GAME", color: "#4ade80", action: () => this.startLevel(this.unlockedLevel) },
+      { label: "LEVEL SELECTION", color: "#38bdf8", action: () => { this.screen = "menu"; } },
+      { label: "INSTRUCTIONS", color: "#facc15", action: () => { this.screen = "instructions"; } },
+      {
+        label: `SOUND: ${this.soundEnabled ? "ON" : "OFF"}`,
+        color: this.soundEnabled ? "#a78bfa" : "#94a3b8",
+        action: () => { this.soundEnabled = !this.soundEnabled; },
+      },
+      { label: "CREDITS", color: "#fb923c", action: () => { this.screen = "credits"; } },
+    ];
+
+    items.forEach((item, i) => {
+      const by = startY + i * (btnH + gap);
+      this.uiButtons.push({ x: bx, y: by, w: btnW, h: btnH, action: item.action });
+
+      ctx.fillStyle = "rgba(30, 41, 59, 0.94)";
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, btnW, btnH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = item.color;
+      ctx.font = "800 15px monospace";
+      ctx.fillText(item.label, w / 2, by + 27);
+    });
+
+    ctx.restore();
+  }
+
+  drawInfoScreen(ctx, w, h, title, lines) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 34px system-ui, sans-serif";
+    ctx.fillText(title, w / 2, h * 0.2);
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "700 14px monospace";
+    lines.forEach((line, i) => {
+      ctx.fillText(line, w / 2, h * 0.32 + i * 32);
+    });
+
+    this.uiButtons = [];
+    const btnW = 180;
+    const btnH = 42;
+    const bx = w / 2 - btnW / 2;
+    const by = h * 0.78;
+    this.uiButtons.push({ x: bx, y: by, w: btnW, h: btnH, action: () => { this.screen = "main"; } });
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "800 14px monospace";
+    ctx.fillText("BACK [ESC]", w / 2, by + 26);
+    ctx.restore();
+  }
+
+  drawPauseMenu(ctx, w, h) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 40px system-ui, sans-serif";
+    ctx.fillText("PAUSED", w / 2, h / 2 - 90);
+
+    this.endScreenButtons = [];
+    const btnW = 220;
+    const btnH = 42;
+    const bx = w / 2 - btnW / 2;
+    const buttons = [
+      { label: "RESUME [ESC]", color: "#4ade80", action: () => { this.isPaused = false; } },
+      { label: "RESTART", color: "#38bdf8", action: () => this.startLevel(this.level) },
+      { label: "MAIN MENU", color: "#f59e0b", action: () => { this.isPaused = false; this.screen = "main"; } },
+    ];
+
+    buttons.forEach((b, i) => {
+      const by = h / 2 - 40 + i * 54;
+      this.endScreenButtons.push({ x: bx, y: by, w: btnW, h: btnH, action: b.action });
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, btnW, btnH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = b.color;
+      ctx.font = "800 14px monospace";
+      ctx.fillText(b.label, w / 2, by + 26);
+    });
+
+    ctx.restore();
+  }
+
   drawGameOver(ctx, w, h) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
     ctx.fillRect(0, 0, w, h);
@@ -1576,6 +1755,27 @@ class GondolaPyrometerGame {
       const statusText = isCompleted ? "COMPLETED" : isUnlocked ? "UNLOCKED" : "LOCKED";
       ctx.fillText(statusText, startX + cardW - 18, y + 33);
     }
+
+    // Back to Main Menu button
+    this.uiButtons = [];
+    const backW = 180;
+    const backH = 38;
+    const backX = w / 2 - backW / 2;
+    const backY = startY + this.levelMeta.length * (cardH + gap) + 12;
+    this.uiButtons.push({ x: backX, y: backY, w: backW, h: backH, action: () => { this.screen = "main"; } });
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(backX, backY, backW, backH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "800 13px monospace";
+    ctx.fillText("MAIN MENU [ESC]", w / 2, backY + 24);
 
     ctx.restore();
   }
