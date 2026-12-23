@@ -26,6 +26,9 @@ class GondolaPyrometerGame {
     this.objectiveTarget = 4;
     this.timeRemaining = 90;
     this.reversalsEnabled = false;
+    this.reversalInterval = 3;
+    this.coreSensitivity = 1.0;
+    this.gondolaSpeed = 0.35;
     this.stationCount = 1;
     this.player = {
       x: 0,
@@ -275,6 +278,9 @@ class GondolaPyrometerGame {
       this.levelName = "Calm Mountain Route";
       this.objectiveTarget = 4;
       this.reversalsEnabled = false;
+      this.reversalInterval = 3;
+      this.coreSensitivity = 0.8;
+      this.gondolaSpeed = 0.35;
       this.stationCount = 1;
       this.wind = { dir: 1, strength: 0.08, targetStrength: 0.08, gustTimer: 999 };
       this.kilnZones = [
@@ -287,6 +293,9 @@ class GondolaPyrometerGame {
       this.levelName = "Industrial Cable Route";
       this.objectiveTarget = 6;
       this.reversalsEnabled = true;
+      this.reversalInterval = 3;
+      this.coreSensitivity = 1.0;
+      this.gondolaSpeed = 0.42;
       this.stationCount = 2;
       this.wind = { dir: 1, strength: 0.32, targetStrength: 0.38, gustTimer: 5 };
       this.kilnZones = [
@@ -296,11 +305,31 @@ class GondolaPyrometerGame {
       ];
       this.conveyorLanes[0].speed = 0.16;
       this.conveyorLanes[1].speed = 0.13;
+    } else if (lvl === 3) {
+      this.levelName = "Stormy Summit";
+      this.objectiveTarget = 8;
+      this.reversalsEnabled = true;
+      this.reversalInterval = 2;
+      this.coreSensitivity = 1.6;
+      this.gondolaSpeed = 0.6;
+      this.stationCount = 3;
+      this.wind = { dir: -1, strength: 0.65, targetStrength: 0.78, gustTimer: 3.2 };
+      this.kilnZones = [
+        { xRatio: 0.48, width: 68, height: 108, targetColor: "red", temp: 1170, safeMin: 1050, safeMax: 1240, criticalTemp: 1360, coreHealth: 100, progress: 0 },
+        { xRatio: 0.60, width: 72, height: 120, targetColor: "blue", temp: 1150, safeMin: 1050, safeMax: 1240, criticalTemp: 1360, coreHealth: 100, progress: 0 },
+        { xRatio: 0.72, width: 72, height: 114, targetColor: "yellow", temp: 1190, safeMin: 1050, safeMax: 1240, criticalTemp: 1360, coreHealth: 100, progress: 0 },
+        { xRatio: 0.84, width: 68, height: 104, targetColor: "red", temp: 1160, safeMin: 1050, safeMax: 1240, criticalTemp: 1360, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.22;
+      this.conveyorLanes[1].speed = 0.19;
     } else {
       this.levelName = `Alpine Sector ${lvl}`;
-      this.objectiveTarget = 4 + lvl;
+      this.objectiveTarget = 5 + lvl;
       this.reversalsEnabled = true;
-      this.stationCount = 2;
+      this.reversalInterval = 2;
+      this.coreSensitivity = 1.6;
+      this.gondolaSpeed = 0.6;
+      this.stationCount = 3;
       this.wind = { dir: 1, strength: 0.42, targetStrength: 0.5, gustTimer: 4.5 };
       this.kilnZones = [
         { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1160, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
@@ -468,10 +497,10 @@ class GondolaPyrometerGame {
     this.resolveSolidCollisions(groundY);
 
     // Gondola gently patrols along the tramway (affected by crosswind sway)
-    this.gondola.t = 0.5 + Math.sin(this.elapsed * 0.35) * 0.36;
+    this.gondola.t = 0.5 + Math.sin(this.elapsed * this.gondolaSpeed) * 0.36;
     this.gondola.swayAngle =
       Math.sin(this.elapsed * 2.2) * 0.05 +
-      Math.cos(this.elapsed * 0.35) * -0.04 +
+      Math.cos(this.elapsed * this.gondolaSpeed) * -0.04 +
       this.wind.dir * this.wind.strength * 0.14;
 
     // Cable-sheave pyrometer regulation logic
@@ -526,7 +555,7 @@ class GondolaPyrometerGame {
               color: "#4ade80",
               life: 1.0,
             });
-            if (this.reversalsEnabled && this.activationCount % 3 === 0) {
+            if (this.reversalsEnabled && this.activationCount % this.reversalInterval === 0) {
               for (const lane of this.conveyorLanes) {
                 lane.targetDir *= -1;
               }
@@ -567,7 +596,7 @@ class GondolaPyrometerGame {
       // Fragile core health logic
       if (kiln.temp > kiln.safeMax) {
         const severity = (kiln.temp - kiln.safeMax) / (kiln.criticalTemp - kiln.safeMax);
-        kiln.coreHealth = Math.max(0, kiln.coreHealth - (8 + severity * 22) * dt);
+        kiln.coreHealth = Math.max(0, kiln.coreHealth - (8 + severity * 22) * this.coreSensitivity * dt);
       } else if (kiln.temp >= kiln.safeMin) {
         kiln.coreHealth = Math.min(100, kiln.coreHealth + 5 * dt);
       }
@@ -951,8 +980,8 @@ class GondolaPyrometerGame {
       }
     }
 
-    // Warning before conveyor reversal (every 3rd activation, when enabled)
-    if (this.reversalsEnabled && this.activationCount % 3 === 2) {
+    // Warning before conveyor reversal (when enabled)
+    if (this.reversalsEnabled && this.activationCount % this.reversalInterval === this.reversalInterval - 1) {
       const warnAlpha = 0.5 + Math.abs(Math.sin(this.elapsed * 8)) * 0.5;
       ctx.fillStyle = `rgba(250, 204, 21, ${warnAlpha})`;
       ctx.font = "800 12px monospace";
