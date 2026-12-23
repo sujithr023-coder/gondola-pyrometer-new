@@ -16,6 +16,20 @@ class GondolaPyrometerGame {
     this.keys = new Set();
     this.pointer = { x: 0, y: 0, down: false };
 
+    // Playable character operating the pyrometer station
+    this.player = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      speed: 240,
+      width: 28,
+      height: 44,
+      facing: 1,
+      walkCycle: 0,
+      isMoving: false,
+    };
+
     // Player gondola state
     this.gondola = {
       t: 0.45, // normalized position along main cable (0..1)
@@ -66,6 +80,8 @@ class GondolaPyrometerGame {
 
   init() {
     this.resize();
+    this.player.x = this.width * 0.35;
+    this.player.y = this.height * 0.84;
     window.addEventListener("resize", this._onResize);
     window.addEventListener("keydown", this._onKeyDown);
     window.addEventListener("keyup", this._onKeyUp);
@@ -111,13 +127,49 @@ class GondolaPyrometerGame {
   }
 
   update(dt) {
-    let ax = 0;
-    if (this.keys.has("ArrowLeft") || this.keys.has("KeyA")) ax -= 1;
-    if (this.keys.has("ArrowRight") || this.keys.has("KeyD")) ax += 1;
+    // Playable character movement (WASD / Arrow keys)
+    let moveX = 0;
+    let moveY = 0;
+    if (this.keys.has("ArrowLeft") || this.keys.has("KeyA")) moveX -= 1;
+    if (this.keys.has("ArrowRight") || this.keys.has("KeyD")) moveX += 1;
+    if (this.keys.has("ArrowUp") || this.keys.has("KeyW")) moveY -= 1;
+    if (this.keys.has("ArrowDown") || this.keys.has("KeyS")) moveY += 1;
 
-    this.gondola.vx = ax * 0.24;
-    this.gondola.t = Math.max(0.08, Math.min(0.92, this.gondola.t + this.gondola.vx * dt));
-    this.gondola.swayAngle = Math.sin(this.elapsed * 2.2) * 0.05 + ax * -0.09;
+    if (moveX !== 0 && moveY !== 0) {
+      const inv = 1 / Math.SQRT2;
+      moveX *= inv;
+      moveY *= inv;
+    }
+
+    this.player.vx = moveX * this.player.speed;
+    this.player.vy = moveY * this.player.speed;
+    this.player.isMoving = moveX !== 0 || moveY !== 0;
+
+    if (moveX !== 0) {
+      this.player.facing = moveX > 0 ? 1 : -1;
+    }
+
+    if (this.player.isMoving) {
+      this.player.walkCycle += dt * 12;
+    } else {
+      this.player.walkCycle = 0;
+    }
+
+    this.player.x += this.player.vx * dt;
+    this.player.y += this.player.vy * dt;
+
+    // Collision boundaries: keep player inside the game screen & on the station platform
+    const minX = this.player.width * 0.5 + 12;
+    const maxX = this.width - this.player.width * 0.5 - 12;
+    const minY = this.height * 0.78 + 10;
+    const maxY = this.height - 16;
+
+    this.player.x = Math.max(minX, Math.min(maxX, this.player.x));
+    this.player.y = Math.max(minY, Math.min(maxY, this.player.y));
+
+    // Gondola gently patrols along the tramway
+    this.gondola.t = 0.5 + Math.sin(this.elapsed * 0.35) * 0.36;
+    this.gondola.swayAngle = Math.sin(this.elapsed * 2.2) * 0.05 + Math.cos(this.elapsed * 0.35) * -0.04;
 
     // Simulate pyrometer reading fluctuating near kilns
     const kilnProximity = Math.exp(-Math.pow((this.gondola.t - 0.58) * 4, 2));
@@ -177,6 +229,7 @@ class GondolaPyrometerGame {
     this.drawMountains(ctx, w, h);
     this.drawBackgroundTramway(ctx, w, h);
     this.drawIndustrialZone(ctx, w, h);
+    this.drawPlayer(ctx);
     this.drawParticles(ctx);
     this.drawMainTramway(ctx, w, h);
     this.drawPyrometerBeam(ctx, w, h);
@@ -395,6 +448,74 @@ class GondolaPyrometerGame {
     ctx.beginPath();
     ctx.roundRect(cx - 16, groundY - 40, 32, 40, [12, 12, 0, 0]);
     ctx.fill();
+  }
+
+  drawPlayer(ctx) {
+    const p = this.player;
+    const bob = p.isMoving ? Math.abs(Math.sin(p.walkCycle)) * 4 : Math.sin(this.elapsed * 3) * 1.2;
+    const legSwing = p.isMoving ? Math.sin(p.walkCycle) * 7 : 0;
+    const armSwing = p.isMoving ? Math.cos(p.walkCycle) * 6 : 0;
+
+    ctx.save();
+    ctx.translate(p.x, p.y - bob);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, bob, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.scale(p.facing, 1);
+
+    // Legs
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-4, -14);
+    ctx.lineTo(-4 + legSwing, -2);
+    ctx.moveTo(4, -14);
+    ctx.lineTo(4 - legSwing, -2);
+    ctx.stroke();
+
+    // Torso (high-vis operator jacket)
+    ctx.fillStyle = "#f59e0b";
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-10, -32, 20, 20, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = "#fed7aa";
+    ctx.beginPath();
+    ctx.arc(0, -39, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Safety hard hat
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(0, -41, 9, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(-10, -42, 20, 3);
+
+    // Visor / eye
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(3, -40, 3, 2);
+
+    // Arm holding handheld pyrometer
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(2, -28);
+    ctx.lineTo(12, -22 + armSwing * 0.4);
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(10, -25 + armSwing * 0.4, 7, 4);
+
+    ctx.restore();
   }
 
   drawParticles(ctx) {
