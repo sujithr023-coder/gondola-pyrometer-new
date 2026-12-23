@@ -26,6 +26,7 @@ class GondolaPyrometerGame {
     this.objectiveTarget = 4;
     this.timeRemaining = 90;
     this.reversalsEnabled = false;
+    this.stationCount = 1;
     this.player = {
       x: 0,
       y: 0,
@@ -274,6 +275,7 @@ class GondolaPyrometerGame {
       this.levelName = "Calm Mountain Route";
       this.objectiveTarget = 4;
       this.reversalsEnabled = false;
+      this.stationCount = 1;
       this.wind = { dir: 1, strength: 0.08, targetStrength: 0.08, gustTimer: 999 };
       this.kilnZones = [
         { xRatio: 0.56, width: 78, height: 112, targetColor: "red", temp: 1130, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
@@ -281,18 +283,32 @@ class GondolaPyrometerGame {
       ];
       this.conveyorLanes[0].speed = 0.08;
       this.conveyorLanes[1].speed = 0.07;
+    } else if (lvl === 2) {
+      this.levelName = "Industrial Cable Route";
+      this.objectiveTarget = 6;
+      this.reversalsEnabled = true;
+      this.stationCount = 2;
+      this.wind = { dir: 1, strength: 0.32, targetStrength: 0.38, gustTimer: 5 };
+      this.kilnZones = [
+        { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1150, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1120, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1180, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.16;
+      this.conveyorLanes[1].speed = 0.13;
     } else {
       this.levelName = `Alpine Sector ${lvl}`;
       this.objectiveTarget = 4 + lvl;
       this.reversalsEnabled = true;
-      this.wind = { dir: 1, strength: 0.28, targetStrength: 0.35, gustTimer: 5 };
+      this.stationCount = 2;
+      this.wind = { dir: 1, strength: 0.42, targetStrength: 0.5, gustTimer: 4.5 };
       this.kilnZones = [
-        { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
-        { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
-        { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1160, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1190, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
       ];
-      this.conveyorLanes[0].speed = 0.16;
-      this.conveyorLanes[1].speed = 0.13;
+      this.conveyorLanes[0].speed = 0.19;
+      this.conveyorLanes[1].speed = 0.16;
     }
   }
 
