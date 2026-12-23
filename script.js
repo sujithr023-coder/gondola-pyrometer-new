@@ -94,8 +94,30 @@ class GondolaPyrometerGame {
       { x: 0.82, y: 0.22, scale: 0.85, speed: 0.011 },
     ];
 
+    // Cable-sheave pyrometer filament channels
+    this.filamentChannels = [
+      { id: "red", label: "RED", key: "1", color: "#ef4444", glow: "rgba(239, 68, 68, 0.75)" },
+      { id: "blue", label: "BLUE", key: "2", color: "#3b82f6", glow: "rgba(59, 130, 246, 0.75)" },
+      { id: "yellow", label: "YELLOW", key: "3", color: "#eab308", glow: "rgba(234, 179, 8, 0.75)" },
+    ];
+    this.activeChannelIndex = 0;
+
+    // Industrial kiln zones with target filament colors
+    this.kilnZones = [
+      { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1180, regulated: false, progress: 0 },
+      { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1090, regulated: false, progress: 0 },
+      { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1210, regulated: false, progress: 0 },
+    ];
+
     this._onResize = this.resize.bind(this);
-    this._onKeyDown = (e) => this.keys.add(e.code);
+    this._onKeyDown = (e) => {
+      this.keys.add(e.code);
+      if (e.code === "Digit1") this.activeChannelIndex = 0;
+      if (e.code === "Digit2") this.activeChannelIndex = 1;
+      if (e.code === "Digit3") this.activeChannelIndex = 2;
+      if (e.code === "KeyE") this.activeChannelIndex = (this.activeChannelIndex + 1) % 3;
+      if (e.code === "KeyQ") this.activeChannelIndex = (this.activeChannelIndex + 2) % 3;
+    };
     this._onKeyUp = (e) => this.keys.delete(e.code);
     this._onPointerMove = (e) => {
       const rect = this.canvas.getBoundingClientRect();
@@ -204,9 +226,46 @@ class GondolaPyrometerGame {
     this.gondola.t = 0.5 + Math.sin(this.elapsed * 0.35) * 0.36;
     this.gondola.swayAngle = Math.sin(this.elapsed * 2.2) * 0.05 + Math.cos(this.elapsed * 0.35) * -0.04;
 
-    // Simulate pyrometer reading fluctuating near kilns
-    const kilnProximity = Math.exp(-Math.pow((this.gondola.t - 0.58) * 4, 2));
-    this.gondola.temperature = 980 + kilnProximity * 260 + Math.sin(this.elapsed * 3.1) * 14;
+    // Cable-sheave pyrometer regulation logic
+    const activeChannel = this.filamentChannels[this.activeChannelIndex];
+    const isFiring = this.pointer.down || this.keys.has("Space");
+    let nearestKiln = null;
+    let bestDist = Infinity;
+
+    for (const kiln of this.kilnZones) {
+      const kx = this.width * kiln.xRatio;
+      const dist = Math.abs(this.player.x - kx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearestKiln = kiln;
+      }
+
+      if (isFiring && dist < 85) {
+        if (kiln.targetColor === activeChannel.id) {
+          // Matching filament regulates temperature toward 1150 K
+          kiln.temp += (1150 - kiln.temp) * dt * 3.5;
+          kiln.progress = Math.min(1, kiln.progress + dt * 0.85);
+          if (kiln.progress >= 1) {
+            this.gondola.score += 250;
+            kiln.progress = 0;
+            const colors = ["red", "blue", "yellow"];
+            const nextChoices = colors.filter((c) => c !== kiln.targetColor);
+            kiln.targetColor = nextChoices[Math.floor(Math.random() * nextChoices.length)];
+          }
+        } else {
+          // Mismatched filament destabilizes temperature
+          kiln.temp += 45 * dt;
+          kiln.progress = Math.max(0, kiln.progress - dt * 0.5);
+        }
+      } else {
+        // Natural drift
+        kiln.temp += Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 12 * dt;
+      }
+    }
+
+    if (nearestKiln) {
+      this.gondola.temperature = nearestKiln.temp;
+    }
 
     // Update multiple overhead cable lines & cabins
     for (const line of this.cableLines) {
@@ -452,9 +511,10 @@ class GondolaPyrometerGame {
     ctx.fillStyle = "#334155";
     ctx.fillRect(0, groundY, w, 6);
 
-    // Two industrial kilns
-    this.drawKiln(ctx, w * 0.54, groundY, 76, 110);
-    this.drawKiln(ctx, w * 0.68, groundY, 84, 125);
+    // Industrial kilns with target filament colors
+    for (const kiln of this.kilnZones) {
+      this.drawKiln(ctx, w * kiln.xRatio, groundY, kiln.width, kiln.height, kiln);
+    }
 
     // Moving conveyor belt leading into kilns
     const convX = w * 0.16;
@@ -491,7 +551,7 @@ class GondolaPyrometerGame {
     }
   }
 
-  drawKiln(ctx, cx, groundY, kw, kh) {
+  drawKiln(ctx, cx, groundY, kw, kh, kiln) {
     // Smokestack
     ctx.fillStyle = "#334155";
     ctx.fillRect(cx - 10, groundY - kh - 36, 20, 40);
@@ -504,6 +564,32 @@ class GondolaPyrometerGame {
     ctx.roundRect(cx - kw / 2, groundY - kh, kw, kh, [14, 14, 0, 0]);
     ctx.fill();
     ctx.stroke();
+
+    // Target filament color indicator badge
+    const channel = this.filamentChannels.find((c) => c.id === kiln.targetColor);
+    if (channel) {
+      ctx.fillStyle = "#0f172a";
+      ctx.strokeStyle = channel.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(cx - 24, groundY - kh + 10, 48, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = channel.color;
+      ctx.font = "800 10px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(channel.label, cx, groundY - kh + 24);
+      ctx.textAlign = "left";
+
+      // Regulation progress bar
+      if (kiln.progress > 0) {
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(cx - 22, groundY - kh + 34, 44, 5);
+        ctx.fillStyle = channel.color;
+        ctx.fillRect(cx - 22, groundY - kh + 34, 44 * kiln.progress, 5);
+      }
+    }
 
     // Glowing furnace mouth
     const flicker = 0.85 + Math.sin(this.elapsed * 14 + cx) * 0.15;
@@ -664,11 +750,12 @@ class GondolaPyrometerGame {
     ctx.fill();
 
     // Pyrometer sensor pod underneath
+    const activeChannel = this.filamentChannels[this.activeChannelIndex];
     ctx.fillStyle = "#0f172a";
     ctx.fillRect(-8, 18, 16, 7);
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = activeChannel.color;
     ctx.beginPath();
-    ctx.arc(0, 22, 3, 0, Math.PI * 2);
+    ctx.arc(0, 22, 3.5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -676,16 +763,17 @@ class GondolaPyrometerGame {
 
   drawPyrometerBeam(ctx, w) {
     if (!this.pointer.down && !this.keys.has("Space")) return;
+    const activeChannel = this.filamentChannels[this.activeChannelIndex];
     const gx = this.gondola.t * w;
     const gy = this.getCableY(this.gondola.t) + 60;
 
     ctx.save();
-    ctx.strokeStyle = "rgba(239, 68, 68, 0.75)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = activeChannel.glow;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
     ctx.beginPath();
     ctx.moveTo(gx, gy);
-    ctx.lineTo(this.pointer.x || gx, this.pointer.y || this.height * 0.75);
+    ctx.lineTo(this.player.x, this.player.y - 24);
     ctx.stroke();
     ctx.restore();
   }
@@ -709,13 +797,14 @@ class GondolaPyrometerGame {
     ctx.fillText(`SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  WASD / ARROWS`, 32, 64);
 
     // Bottom-right Pyrometer Control Station
-    const panelW = 280;
-    const panelH = 96;
+    const panelW = 300;
+    const panelH = 116;
     const px = w - panelW - 20;
     const py = h - panelH - 18;
+    const activeChannel = this.filamentChannels[this.activeChannelIndex];
 
     ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = activeChannel.color;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.roundRect(px, py, panelW, panelH, 12);
@@ -724,16 +813,36 @@ class GondolaPyrometerGame {
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = "700 11px monospace";
-    ctx.fillText("PYROMETER CONTROL STATION", px + 16, py + 22);
+    ctx.fillText("PYROMETER STATION  [1/2/3 or Q/E | SPACE]", px + 14, py + 20);
+
+    // Three filament channel pills
+    for (let i = 0; i < this.filamentChannels.length; i++) {
+      const ch = this.filamentChannels[i];
+      const pillX = px + 14 + i * 92;
+      const pillY = py + 28;
+      const isSelected = i === this.activeChannelIndex;
+
+      ctx.fillStyle = isSelected ? ch.color : "#1e293b";
+      ctx.strokeStyle = ch.color;
+      ctx.lineWidth = isSelected ? 2 : 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, 84, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isSelected ? "#0f172a" : ch.color;
+      ctx.font = "800 10px monospace";
+      ctx.fillText(`[${ch.key}] ${ch.label}`, pillX + 8, pillY + 14);
+    }
 
     ctx.fillStyle = "#fb923c";
-    ctx.font = "800 24px monospace";
-    ctx.fillText(`${this.gondola.temperature.toFixed(1)} K`, px + 16, py + 54);
+    ctx.font = "800 22px monospace";
+    ctx.fillText(`${this.gondola.temperature.toFixed(1)} K`, px + 14, py + 76);
 
     // Temperature bar gauge
-    const barX = px + 16;
-    const barY = py + 68;
-    const barW = panelW - 32;
+    const barX = px + 14;
+    const barY = py + 88;
+    const barW = panelW - 28;
     const norm = Math.max(0, Math.min(1, (this.gondola.temperature - 900) / 400));
 
     ctx.fillStyle = "#1e293b";
