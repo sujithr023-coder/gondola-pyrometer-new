@@ -19,6 +19,7 @@ class GondolaPyrometerGame {
     this.pointer = { x: 0, y: 0, down: false };
 
     // Playable character operating the pyrometer station
+    this.activationCount = 0;
     this.player = {
       x: 0,
       y: 0,
@@ -190,6 +191,7 @@ class GondolaPyrometerGame {
     this.gameOver = false;
     this.gameOverReason = "";
     this.gondola.score = 0;
+    this.activationCount = 0;
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
     const startTemps = [1140, 1110, 1170];
@@ -318,6 +320,7 @@ class GondolaPyrometerGame {
           kiln.progress = Math.min(1, kiln.progress + dt * 0.85);
           if (kiln.progress >= 1) {
             this.gondola.score += 250;
+            this.activationCount += 1;
             kiln.progress = 0;
             this.stationFlash = { color: "#22c55e", timer: 0.45 };
             this.feedbackPopups.push({
@@ -327,6 +330,18 @@ class GondolaPyrometerGame {
               color: "#4ade80",
               life: 1.0,
             });
+            if (this.activationCount % 3 === 0) {
+              for (const lane of this.conveyorLanes) {
+                lane.dir *= -1;
+              }
+              this.feedbackPopups.push({
+                x: this.width * 0.3,
+                y: this.height * 0.78 - 52,
+                text: "CONVEYORS REVERSED!",
+                color: "#38bdf8",
+                life: 1.2,
+              });
+            }
             const colors = ["red", "blue", "yellow"];
             const nextChoices = colors.filter((c) => c !== kiln.targetColor);
             kiln.targetColor = nextChoices[Math.floor(Math.random() * nextChoices.length)];
@@ -1074,7 +1089,11 @@ class GondolaPyrometerGame {
 
     ctx.fillStyle = "#38bdf8";
     ctx.font = "700 13px monospace";
-    ctx.fillText(`SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  WASD / ARROWS`, 32, 64);
+    ctx.fillText(
+      `SCORE: ${this.gondola.score.toString().padStart(6, "0")}  |  ACT: ${this.activationCount}`,
+      32,
+      64
+    );
 
     // Bottom-right Pyrometer Control Station
     const panelW = 300;
