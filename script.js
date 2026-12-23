@@ -12,9 +12,23 @@ class GondolaPyrometerGame {
     this.lastTime = 0;
     this.elapsed = 0;
     this.isRunning = false;
+    this.screen = "menu"; // "menu" | "playing"
     this.gameOver = false;
     this.gameWon = false;
     this.gameOverReason = "";
+
+    // Five-level progression & localStorage persistence
+    this.levelMeta = [
+      { id: 1, name: "Calm Mountain Route", difficulty: "EASY", color: "#4ade80" },
+      { id: 2, name: "Industrial Cable Route", difficulty: "NORMAL", color: "#38bdf8" },
+      { id: 3, name: "Stormy Summit", difficulty: "HARD", color: "#facc15" },
+      { id: 4, name: "Frozen Kiln Network", difficulty: "EXPERT", color: "#fb923c" },
+      { id: 5, name: "Ultimate Pyrometer Challenge", difficulty: "EXTREME", color: "#ef4444" },
+    ];
+    this.unlockedLevel = 1;
+    this.completedLevels = [];
+    this.levelCardBounds = [];
+    this.loadProgress();
 
     this.keys = new Set();
     this.pointer = { x: 0, y: 0, down: false };
@@ -172,8 +186,23 @@ class GondolaPyrometerGame {
     this._onKeyDown = (e) => {
       this.unlockAudio();
       this.keys.add(e.code);
+      if (this.screen === "menu") {
+        const num = parseInt(e.code.replace("Digit", ""), 10);
+        if (num >= 1 && num <= 5 && num <= this.unlockedLevel) {
+          this.startLevel(num);
+        }
+        return;
+      }
       if (this.gameOver && e.code === "KeyR") {
-        this.resetGame();
+        this.startLevel(this.level);
+        return;
+      }
+      if (this.gameOver && e.code === "KeyM") {
+        this.screen = "menu";
+        return;
+      }
+      if (e.code === "Escape") {
+        this.screen = "menu";
         return;
       }
       if (e.code === "Digit1") this.activeChannelIndex = 0;
@@ -190,15 +219,30 @@ class GondolaPyrometerGame {
     };
     this._onPointerDown = (e) => {
       this.unlockAudio();
-      if (this.gameOver) {
-        this.resetGame();
-        return;
-      }
       const rect = this.canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       this.pointer.x = px;
       this.pointer.y = py;
+
+      if (this.screen === "menu") {
+        for (const card of this.levelCardBounds) {
+          if (px >= card.x && px <= card.x + card.w && py >= card.y && py <= card.y + card.h) {
+            if (card.id <= this.unlockedLevel) {
+              this.startLevel(card.id);
+            } else {
+              this.playMismatchSound();
+            }
+            return;
+          }
+        }
+        return;
+      }
+
+      if (this.gameOver) {
+        this.screen = "menu";
+        return;
+      }
 
       // Check if player clicked one of the filament channel pills
       for (let i = 0; i < this.channelPillBounds.length; i++) {
@@ -271,6 +315,48 @@ class GondolaPyrometerGame {
 
   playWindSound() {
     this.playTone(110, 0.35, "sine", 0.04, 190);
+  }
+
+  loadProgress() {
+    try {
+      const raw = localStorage.getItem("gondola_pyrometer_progress");
+      if (raw) {
+        const data = JSON.parse(raw);
+        this.unlockedLevel = Math.max(1, Math.min(5, data.unlockedLevel || 1));
+        this.completedLevels = Array.isArray(data.completedLevels) ? data.completedLevels : [];
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  saveProgress() {
+    try {
+      localStorage.setItem(
+        "gondola_pyrometer_progress",
+        JSON.stringify({
+          unlockedLevel: this.unlockedLevel,
+          completedLevels: this.completedLevels,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  startLevel(lvl) {
+    this.gameOver = false;
+    this.gameWon = false;
+    this.gameOverReason = "";
+    this.gondola.score = 0;
+    this.activationCount = 0;
+    this.timeRemaining = 90;
+    this.feedbackPopups = [];
+    this.stationFlash = { color: null, timer: 0 };
+    this.setupLevel(lvl);
+    this.player.x = this.width * 0.35;
+    this.player.y = this.height * 0.84;
+    this.screen = "playing";
   }
 
   setupLevel(lvl) {
@@ -474,7 +560,7 @@ class GondolaPyrometerGame {
   }
 
   update(dt) {
-    if (this.gameOver) return;
+    if (this.screen !== "playing" || this.gameOver) return;
 
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     if (this.timeRemaining <= 0) {
@@ -580,6 +666,14 @@ class GondolaPyrometerGame {
             this.playMatchSound();
             if (this.levelActivations >= this.objectiveTarget) {
               const completedLvl = this.level;
+              if (!this.completedLevels.includes(completedLvl)) {
+                this.completedLevels.push(completedLvl);
+              }
+              if (completedLvl < 5 && this.unlockedLevel < completedLvl + 1) {
+                this.unlockedLevel = completedLvl + 1;
+              }
+              this.saveProgress();
+
               if (completedLvl >= 5) {
                 this.gameWon = true;
                 this.gameOver = true;
@@ -796,6 +890,10 @@ class GondolaPyrometerGame {
     this.drawParticles(ctx);
     this.drawSnow(ctx, w, h);
     this.drawMainTramway(ctx, w, h);
+    if (this.screen === "menu") {
+      this.drawLevelSelect(ctx, w, h);
+      return;
+    }
     this.drawPyrometerBeam(ctx, w, h);
     this.drawFeedbackPopups(ctx);
     this.drawArcadeHUD(ctx, w, h);
@@ -1372,7 +1470,63 @@ class GondolaPyrometerGame {
 
     ctx.fillStyle = "#38bdf8";
     ctx.font = "700 14px monospace";
-    ctx.fillText("PRESS [R] OR CLICK TO RESTART", w / 2, h / 2 + 82);
+    ctx.fillText("PRESS [R] TO RETRY  |  [M] OR CLICK FOR LEVEL SELECT", w / 2, h / 2 + 82);
+    ctx.restore();
+  }
+
+  drawLevelSelect(ctx, w, h) {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a";
+    ctx.font = "900 36px system-ui, sans-serif";
+    ctx.fillText("GONDOLA PYROMETER", w / 2, 64);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "700 14px monospace";
+    ctx.fillText("SELECT A LEVEL (CLICK OR PRESS 1-5)", w / 2, 92);
+
+    this.levelCardBounds = [];
+    const cardW = Math.min(460, w - 48);
+    const cardH = 56;
+    const startY = 122;
+    const gap = 14;
+    const startX = (w - cardW) / 2;
+
+    for (let i = 0; i < this.levelMeta.length; i++) {
+      const meta = this.levelMeta[i];
+      const y = startY + i * (cardH + gap);
+      const isUnlocked = meta.id <= this.unlockedLevel;
+      const isCompleted = this.completedLevels.includes(meta.id);
+
+      this.levelCardBounds.push({ id: meta.id, x: startX, y, w: cardW, h: cardH });
+
+      ctx.fillStyle = isUnlocked ? "rgba(30, 41, 59, 0.94)" : "rgba(15, 23, 42, 0.7)";
+      ctx.strokeStyle = isCompleted ? "#4ade80" : isUnlocked ? meta.color : "#334155";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(startX, y, cardW, cardH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isUnlocked ? "#f8fafc" : "#64748b";
+      ctx.font = "800 16px system-ui, sans-serif";
+      ctx.fillText(`${meta.id}. ${meta.name}`, startX + 18, y + 25);
+
+      ctx.fillStyle = isUnlocked ? meta.color : "#475569";
+      ctx.font = "700 11px monospace";
+      ctx.fillText(`DIFFICULTY: ${meta.difficulty}`, startX + 18, y + 44);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = isCompleted ? "#4ade80" : isUnlocked ? "#38bdf8" : "#64748b";
+      ctx.font = "800 12px monospace";
+      const statusText = isCompleted ? "COMPLETED" : isUnlocked ? "UNLOCKED" : "LOCKED";
+      ctx.fillText(statusText, startX + cardW - 18, y + 33);
+    }
+
     ctx.restore();
   }
 
