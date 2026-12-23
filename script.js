@@ -21,9 +21,11 @@ class GondolaPyrometerGame {
     // Playable character operating the pyrometer station
     this.activationCount = 0;
     this.level = 1;
+    this.levelName = "Calm Mountain Route";
     this.levelActivations = 0;
-    this.objectiveTarget = 5;
+    this.objectiveTarget = 4;
     this.timeRemaining = 90;
+    this.reversalsEnabled = false;
     this.player = {
       x: 0,
       y: 0,
@@ -265,30 +267,49 @@ class GondolaPyrometerGame {
     this.playTone(110, 0.35, "sine", 0.04, 190);
   }
 
+  setupLevel(lvl) {
+    this.level = lvl;
+    this.levelActivations = 0;
+    if (lvl === 1) {
+      this.levelName = "Calm Mountain Route";
+      this.objectiveTarget = 4;
+      this.reversalsEnabled = false;
+      this.wind = { dir: 1, strength: 0.08, targetStrength: 0.08, gustTimer: 999 };
+      this.kilnZones = [
+        { xRatio: 0.56, width: 78, height: 112, targetColor: "red", temp: 1130, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.74, width: 84, height: 124, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.08;
+      this.conveyorLanes[1].speed = 0.07;
+    } else {
+      this.levelName = `Alpine Sector ${lvl}`;
+      this.objectiveTarget = 4 + lvl;
+      this.reversalsEnabled = true;
+      this.wind = { dir: 1, strength: 0.28, targetStrength: 0.35, gustTimer: 5 };
+      this.kilnZones = [
+        { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+        { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+      ];
+      this.conveyorLanes[0].speed = 0.16;
+      this.conveyorLanes[1].speed = 0.13;
+    }
+  }
+
   resetGame() {
     this.gameOver = false;
     this.gameOverReason = "";
     this.gondola.score = 0;
     this.activationCount = 0;
-    this.level = 1;
-    this.levelActivations = 0;
-    this.objectiveTarget = 5;
     this.timeRemaining = 90;
-    this.wind = { dir: 1, strength: 0.25, targetStrength: 0.25, gustTimer: 6 };
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
-    const startTemps = [1140, 1110, 1170];
-    const startColors = ["red", "blue", "yellow"];
-    this.kilnZones.forEach((k, i) => {
-      k.temp = startTemps[i];
-      k.targetColor = startColors[i];
-      k.coreHealth = 100;
-      k.progress = 0;
-    });
+    this.setupLevel(1);
   }
 
   init() {
     this.resize();
+    this.setupLevel(1);
     this.player.x = this.width * 0.35;
     this.player.y = this.height * 0.84;
     window.addEventListener("resize", this._onResize);
@@ -468,18 +489,17 @@ class GondolaPyrometerGame {
             kiln.progress = 0;
             this.playMatchSound();
             if (this.levelActivations >= this.objectiveTarget) {
-              this.level += 1;
-              this.levelActivations = 0;
-              this.objectiveTarget += 2;
+              const completedLvl = this.level;
+              this.setupLevel(this.level + 1);
               this.timeRemaining = Math.min(120, this.timeRemaining + 30);
               this.levelFlash = 1.0;
               this.playLevelUpSound();
               this.feedbackPopups.push({
                 x: this.width * 0.5,
                 y: this.height * 0.25,
-                text: `LEVEL ${this.level}! +30s`,
+                text: `LEVEL ${completedLvl} COMPLETE! +30s`,
                 color: "#fef08a",
-                life: 1.4,
+                life: 1.5,
               });
             }
             this.stationFlash = { color: "#22c55e", timer: 0.45 };
@@ -490,7 +510,7 @@ class GondolaPyrometerGame {
               color: "#4ade80",
               life: 1.0,
             });
-            if (this.activationCount % 3 === 0) {
+            if (this.reversalsEnabled && this.activationCount % 3 === 0) {
               for (const lane of this.conveyorLanes) {
                 lane.targetDir *= -1;
               }
@@ -915,8 +935,8 @@ class GondolaPyrometerGame {
       }
     }
 
-    // Warning before conveyor reversal (every 3rd activation)
-    if (this.activationCount % 3 === 2) {
+    // Warning before conveyor reversal (every 3rd activation, when enabled)
+    if (this.reversalsEnabled && this.activationCount % 3 === 2) {
       const warnAlpha = 0.5 + Math.abs(Math.sin(this.elapsed * 8)) * 0.5;
       ctx.fillStyle = `rgba(250, 204, 21, ${warnAlpha})`;
       ctx.font = "800 12px monospace";
@@ -1271,8 +1291,8 @@ class GondolaPyrometerGame {
     ctx.stroke();
 
     ctx.fillStyle = "#fef08a";
-    ctx.font = "900 16px system-ui, sans-serif";
-    ctx.fillText(`GONDOLA PYROMETER  •  LVL ${this.level}`, 28, 36);
+    ctx.font = "900 15px system-ui, sans-serif";
+    ctx.fillText(`LVL ${this.level}: ${this.levelName.toUpperCase()}`, 28, 36);
 
     const mins = Math.floor(this.timeRemaining / 60);
     const secs = Math.floor(this.timeRemaining % 60).toString().padStart(2, "0");
