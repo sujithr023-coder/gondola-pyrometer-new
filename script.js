@@ -82,11 +82,35 @@ class GondolaPyrometerGame {
       alpha: 0.35 + Math.random() * 0.5,
     }));
 
-    // Conveyor ore blocks
-    this.conveyorItems = Array.from({ length: 7 }, (_, i) => ({
-      offset: i / 7,
-      hot: i % 2 === 0,
-    }));
+    // Multiple conveyor lanes transporting colored filament components
+    this.conveyorLanes = [
+      {
+        xRatio: 0.12,
+        wRatio: 0.36,
+        yOffset: -26,
+        dir: 1,
+        speed: 0.16,
+        scroll: 0,
+        items: [
+          { offset: 0.1, colorId: "red", active: true },
+          { offset: 0.42, colorId: "blue", active: true },
+          { offset: 0.74, colorId: "yellow", active: true },
+        ],
+      },
+      {
+        xRatio: 0.12,
+        wRatio: 0.36,
+        yOffset: 2,
+        dir: -1,
+        speed: 0.13,
+        scroll: 0,
+        items: [
+          { offset: 0.22, colorId: "yellow", active: true },
+          { offset: 0.56, colorId: "red", active: true },
+          { offset: 0.88, colorId: "blue", active: true },
+        ],
+      },
+    ];
 
     // Smoke & ember particles
     this.particles = [];
@@ -386,9 +410,44 @@ class GondolaPyrometerGame {
       if (c.x > 1.15) c.x = -0.15;
     }
 
-    // Update conveyor items
-    for (const item of this.conveyorItems) {
-      item.offset = (item.offset + dt * 0.14) % 1;
+    // Update multiple conveyor lanes & colored filament components + collision detection
+    const groundY = this.height * 0.78;
+    for (const lane of this.conveyorLanes) {
+      lane.scroll = (lane.scroll + dt * lane.speed * 120 * lane.dir) % 24;
+      const lx = this.width * lane.xRatio;
+      const lw = this.width * lane.wRatio;
+      const ly = groundY + lane.yOffset;
+
+      for (const item of lane.items) {
+        item.offset += dt * lane.speed * lane.dir;
+        if (item.offset > 1) {
+          item.offset -= 1;
+          item.active = true;
+        } else if (item.offset < 0) {
+          item.offset += 1;
+          item.active = true;
+        }
+
+        if (item.active) {
+          const ix = lx + 14 + item.offset * (lw - 28);
+          const iy = ly - 6;
+          // Collision detection with player
+          if (Math.abs(this.player.x - ix) < 22 && Math.abs(this.player.y - 16 - iy) < 24) {
+            item.active = false;
+            const chIdx = this.filamentChannels.findIndex((c) => c.id === item.colorId);
+            if (chIdx !== -1) this.activeChannelIndex = chIdx;
+            this.gondola.score += 50;
+            const ch = this.filamentChannels[chIdx];
+            this.feedbackPopups.push({
+              x: ix,
+              y: iy - 16,
+              text: `${ch.label} +50`,
+              color: ch.color,
+              life: 0.85,
+            });
+          }
+        }
+      }
     }
 
     // Spawn kiln smoke/ember particles
@@ -610,37 +669,57 @@ class GondolaPyrometerGame {
       this.drawKiln(ctx, w * kiln.xRatio, groundY, kiln.width, kiln.height, kiln);
     }
 
-    // Moving conveyor belt leading into kilns
-    const convX = w * 0.16;
-    const convW = w * 0.36;
-    const convY = groundY - 22;
+    // Multiple moving conveyor lanes with direction arrows & colored filament components
+    for (const lane of this.conveyorLanes) {
+      const convX = w * lane.xRatio;
+      const convW = w * lane.wRatio;
+      const convY = groundY + lane.yOffset;
 
-    ctx.fillStyle = "#1e293b";
-    ctx.strokeStyle = "#64748b";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(convX, convY, convW, 18, 9);
-    ctx.fill();
-    ctx.stroke();
-
-    // Animated rollers
-    ctx.fillStyle = "#94a3b8";
-    const rollerCount = 9;
-    for (let i = 0; i < rollerCount; i++) {
-      const rx = convX + 12 + (i / (rollerCount - 1)) * (convW - 24);
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(rx, convY + 9, 4, 0, Math.PI * 2);
+      ctx.roundRect(convX, convY, convW, 18, 9);
       ctx.fill();
-    }
+      ctx.stroke();
 
-    // Moving ore/ingot blocks
-    for (const item of this.conveyorItems) {
-      const ix = convX + 14 + item.offset * (convW - 28);
-      ctx.fillStyle = item.hot ? "#f97316" : "#64748b";
-      ctx.fillRect(ix - 8, convY - 12, 16, 12);
-      if (item.hot) {
-        ctx.fillStyle = "#fde047";
-        ctx.fillRect(ix - 5, convY - 9, 10, 4);
+      // Moving direction arrows on the belt
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(convX + 4, convY + 2, convW - 8, 14, 7);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
+      ctx.lineWidth = 2;
+      const step = 24;
+      const offset = ((lane.scroll % step) + step) % step;
+      for (let ax = convX - step + offset; ax < convX + convW + step; ax += step) {
+        const midY = convY + 9;
+        ctx.beginPath();
+        if (lane.dir > 0) {
+          ctx.moveTo(ax - 4, midY - 4);
+          ctx.lineTo(ax + 2, midY);
+          ctx.lineTo(ax - 4, midY + 4);
+        } else {
+          ctx.moveTo(ax + 4, midY - 4);
+          ctx.lineTo(ax - 2, midY);
+          ctx.lineTo(ax + 4, midY + 4);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Colored filament components on the belt
+      for (const item of lane.items) {
+        if (!item.active) continue;
+        const ix = convX + 14 + item.offset * (convW - 28);
+        const ch = this.filamentChannels.find((c) => c.id === item.colorId);
+        ctx.fillStyle = ch ? ch.color : "#64748b";
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(ix - 9, convY - 12, 18, 12, 3);
+        ctx.fill();
+        ctx.stroke();
       }
     }
   }
