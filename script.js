@@ -28,6 +28,7 @@ class GondolaPyrometerGame {
     this.unlockedLevel = 1;
     this.completedLevels = [];
     this.levelCardBounds = [];
+    this.endScreenButtons = [];
     this.loadProgress();
 
     this.keys = new Set();
@@ -240,7 +241,12 @@ class GondolaPyrometerGame {
       }
 
       if (this.gameOver) {
-        this.screen = "menu";
+        for (const btn of this.endScreenButtons) {
+          if (px >= btn.x && px <= btn.x + btn.w && py >= btn.y && py <= btn.y + btn.h) {
+            btn.action();
+            return;
+          }
+        }
         return;
       }
 
@@ -674,25 +680,15 @@ class GondolaPyrometerGame {
               }
               this.saveProgress();
 
-              if (completedLvl >= 5) {
-                this.gameWon = true;
-                this.gameOver = true;
-                this.gameOverReason = "ALL 5 KILN ZONES STABILIZED!";
-                this.levelFlash = 1.0;
-                this.playLevelUpSound();
-                return;
-              }
-              this.setupLevel(this.level + 1);
-              this.timeRemaining = Math.min(120, this.timeRemaining + 30);
+              this.gameWon = true;
+              this.gameOver = true;
+              this.gameOverReason =
+                completedLvl >= 5
+                  ? "ALL 5 KILN ZONES STABILIZED!"
+                  : `LEVEL ${completedLvl}: ${this.levelName.toUpperCase()} COMPLETE!`;
               this.levelFlash = 1.0;
               this.playLevelUpSound();
-              this.feedbackPopups.push({
-                x: this.width * 0.5,
-                y: this.height * 0.25,
-                text: `LEVEL ${completedLvl} COMPLETE! +30s`,
-                color: "#fef08a",
-                life: 1.5,
-              });
+              return;
             }
             this.stationFlash = { color: "#22c55e", timer: 0.45 };
             this.feedbackPopups.push({
@@ -1451,26 +1447,80 @@ class GondolaPyrometerGame {
   }
 
   drawGameOver(ctx, w, h) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
     ctx.textAlign = "center";
     ctx.fillStyle = this.gameWon ? "#4ade80" : "#ef4444";
     ctx.font = "900 42px system-ui, sans-serif";
-    ctx.fillText(this.gameWon ? "VICTORY!" : "CORE OVERHEAT", w / 2, h / 2 - 32);
+    ctx.fillText(this.gameWon ? "VICTORY!" : "GAME OVER", w / 2, h / 2 - 70);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "700 18px monospace";
-    ctx.fillText(this.gameOverReason, w / 2, h / 2 + 8);
+    ctx.font = "700 16px monospace";
+    ctx.fillText(this.gameOverReason, w / 2, h / 2 - 32);
 
     ctx.fillStyle = "#fef08a";
     ctx.font = "800 22px monospace";
-    ctx.fillText(`FINAL SCORE: ${this.gondola.score}`, w / 2, h / 2 + 44);
+    ctx.fillText(`SCORE: ${this.gondola.score}`, w / 2, h / 2 + 4);
 
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "700 14px monospace";
-    ctx.fillText("PRESS [R] TO RETRY  |  [M] OR CLICK FOR LEVEL SELECT", w / 2, h / 2 + 82);
+    if (this.gameWon) {
+      const minCore = Math.round(Math.min(...this.kilnZones.map((k) => k.coreHealth)));
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "700 13px monospace";
+      ctx.fillText(
+        `ACTIVATIONS: ${this.activationCount}  |  TIME LEFT: ${Math.ceil(this.timeRemaining)}s  |  MIN CORE: ${minCore}%`,
+        w / 2,
+        h / 2 + 32
+      );
+    }
+
+    // Action buttons (Instant Restart, Next Level, Level Select)
+    this.endScreenButtons = [];
+    const btnW = 150;
+    const btnH = 40;
+    const btnY = h / 2 + 60;
+    const buttons = [];
+
+    if (this.gameWon && this.level < 5) {
+      buttons.push({
+        label: "NEXT LEVEL",
+        color: "#4ade80",
+        action: () => this.startLevel(this.level + 1),
+      });
+    }
+    buttons.push({
+      label: "RESTART [R]",
+      color: "#38bdf8",
+      action: () => this.startLevel(this.level),
+    });
+    buttons.push({
+      label: "LEVELS [M]",
+      color: "#f59e0b",
+      action: () => {
+        this.screen = "menu";
+      },
+    });
+
+    const totalW = buttons.length * btnW + (buttons.length - 1) * 14;
+    let bx = w / 2 - totalW / 2;
+
+    for (const b of buttons) {
+      this.endScreenButtons.push({ x: bx, y: btnY, w: btnW, h: btnH, action: b.action });
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, btnY, btnW, btnH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = b.color;
+      ctx.font = "800 13px monospace";
+      ctx.fillText(b.label, bx + btnW / 2, btnY + 25);
+      bx += btnW + 14;
+    }
+
     ctx.restore();
   }
 
