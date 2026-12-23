@@ -104,11 +104,11 @@ class GondolaPyrometerGame {
     ];
     this.activeChannelIndex = 0;
 
-    // Industrial kiln zones with target filament colors & temperature tracking
+    // Industrial kiln zones with target filament colors, temperature tracking & fragile cores
     this.kilnZones = [
-      { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
-      { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
-      { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, progress: 0 },
+      { xRatio: 0.54, width: 76, height: 110, targetColor: "red", temp: 1140, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+      { xRatio: 0.68, width: 84, height: 125, targetColor: "blue", temp: 1110, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
+      { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
     ];
 
     // Visual feedback for correct & incorrect matches
@@ -173,6 +173,7 @@ class GondolaPyrometerGame {
     this.kilnZones.forEach((k, i) => {
       k.temp = startTemps[i];
       k.targetColor = startColors[i];
+      k.coreHealth = 100;
       k.progress = 0;
     });
   }
@@ -326,10 +327,20 @@ class GondolaPyrometerGame {
         kiln.temp += (6 + Math.sin(this.elapsed * 1.5 + kiln.xRatio * 10) * 8) * dt;
       }
 
-      if (kiln.temp >= kiln.criticalTemp) {
-        kiln.temp = kiln.criticalTemp;
+      // Fragile core health logic
+      if (kiln.temp > kiln.safeMax) {
+        const severity = (kiln.temp - kiln.safeMax) / (kiln.criticalTemp - kiln.safeMax);
+        kiln.coreHealth = Math.max(0, kiln.coreHealth - (8 + severity * 22) * dt);
+      } else if (kiln.temp >= kiln.safeMin) {
+        kiln.coreHealth = Math.min(100, kiln.coreHealth + 5 * dt);
+      }
+
+      if (kiln.temp >= kiln.criticalTemp || kiln.coreHealth <= 0) {
+        kiln.temp = Math.min(kiln.temp, kiln.criticalTemp);
         this.gameOver = true;
-        this.gameOverReason = `Fragile Core Overheated (${kiln.criticalTemp} K)!`;
+        this.gameOverReason = kiln.coreHealth <= 0
+          ? "A Fragile Core Shattered!"
+          : `Fragile Core Overheated (${kiln.criticalTemp} K)!`;
       }
     }
 
@@ -635,6 +646,10 @@ class GondolaPyrometerGame {
   }
 
   drawKiln(ctx, cx, groundY, kw, kh, kiln) {
+    const isCritical = kiln.temp > kiln.safeMax || kiln.coreHealth < 40;
+    const shakeX = isCritical ? Math.sin(this.elapsed * 45 + cx) * 2.2 : 0;
+    cx += shakeX;
+
     // Smokestack
     ctx.fillStyle = "#334155";
     ctx.fillRect(cx - 10, groundY - kh - 36, 20, 40);
@@ -690,6 +705,37 @@ class GondolaPyrometerGame {
     ctx.roundRect(cx - 16, groundY - 40, 32, 40, [12, 12, 0, 0]);
     ctx.fill();
 
+    // Fragile core crystal inside furnace mouth
+    const coreColor = kiln.coreHealth > 60 ? "#38bdf8" : kiln.coreHealth > 30 ? "#facc15" : "#ef4444";
+    const pulse = 1 + Math.sin(this.elapsed * (isCritical ? 14 : 4)) * (isCritical ? 0.22 : 0.08);
+    ctx.save();
+    ctx.translate(cx, groundY - 18);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Warning ring & blinking CRITICAL alert when approaching critical temperature
+    if (isCritical) {
+      const warnAlpha = 0.4 + Math.abs(Math.sin(this.elapsed * 8)) * 0.6;
+      ctx.strokeStyle = `rgba(239, 68, 68, ${warnAlpha})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, groundY - 18, 13 + Math.sin(this.elapsed * 10) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(248, 113, 113, ${warnAlpha})`;
+      ctx.font = "900 11px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("CRITICAL!", cx, groundY - kh - 42);
+      ctx.textAlign = "left";
+    }
+
     // Per-kiln temperature meter & safe operating range
     const meterW = kw - 16;
     const meterH = 8;
@@ -717,6 +763,13 @@ class GondolaPyrometerGame {
     ctx.font = "700 10px monospace";
     ctx.textAlign = "center";
     ctx.fillText(`${Math.round(kiln.temp)}K`, cx, meterY + 20);
+
+    // Core health meter bar
+    const hpY = meterY + 24;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(meterX, hpY, meterW, 5);
+    ctx.fillStyle = kiln.coreHealth > 60 ? "#22c55e" : kiln.coreHealth > 30 ? "#facc15" : "#ef4444";
+    ctx.fillRect(meterX, hpY, meterW * (kiln.coreHealth / 100), 5);
     ctx.textAlign = "left";
   }
 
