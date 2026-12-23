@@ -154,8 +154,15 @@ class GondolaPyrometerGame {
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
     this.channelPillBounds = [];
+    this.levelFlash = 0;
+    this.warnCooldown = 0;
+    this.beamCooldown = 0;
+
+    // Web Audio API Arcade Sound Engine
+    this.audioCtx = null;
     this._onResize = this.resize.bind(this);
     this._onKeyDown = (e) => {
+      this.unlockAudio();
       this.keys.add(e.code);
       if (this.gameOver && e.code === "KeyR") {
         this.resetGame();
@@ -174,6 +181,7 @@ class GondolaPyrometerGame {
       this.pointer.y = e.clientY - rect.top;
     };
     this._onPointerDown = (e) => {
+      this.unlockAudio();
       if (this.gameOver) {
         this.resetGame();
         return;
@@ -199,6 +207,62 @@ class GondolaPyrometerGame {
       this.pointer.down = false;
     };
     this._loop = this.loop.bind(this);
+  }
+
+  unlockAudio() {
+    if (!this.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.audioCtx = new AudioCtx();
+    }
+    if (this.audioCtx && this.audioCtx.state === "suspended") {
+      this.audioCtx.resume();
+    }
+  }
+
+  playTone(freq, duration, type = "square", gainVal = 0.08, endFreq = null) {
+    if (!this.audioCtx) return;
+    const now = this.audioCtx.currentTime;
+    const osc = this.audioCtx.createOscillator();
+    const gain = this.audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playMatchSound() {
+    this.playTone(523.25, 0.09, "triangle", 0.1);
+    setTimeout(() => this.playTone(659.25, 0.09, "triangle", 0.1), 70);
+    setTimeout(() => this.playTone(783.99, 0.14, "triangle", 0.11), 140);
+  }
+
+  playMismatchSound() {
+    this.playTone(180, 0.16, "sawtooth", 0.09, 110);
+  }
+
+  playReversalSound() {
+    this.playTone(320, 0.25, "sine", 0.09, 140);
+  }
+
+  playWarningSound() {
+    this.playTone(880, 0.07, "square", 0.05);
+  }
+
+  playLevelUpSound() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      setTimeout(() => this.playTone(f, 0.14, "triangle", 0.11), i * 85);
+    });
+  }
+
+  playWindSound() {
+    this.playTone(110, 0.35, "sine", 0.04, 190);
   }
 
   resetGame() {
@@ -346,6 +410,7 @@ class GondolaPyrometerGame {
       this.wind.dir = Math.random() < 0.5 ? -1 : 1;
       const levelScale = Math.min(1.0, 0.28 + this.activationCount * 0.06 + this.elapsed * 0.002);
       this.wind.targetStrength = Math.min(1.0, levelScale * (0.75 + Math.random() * 0.45));
+      this.playWindSound();
     }
     this.wind.strength += (this.wind.targetStrength - this.wind.strength) * Math.min(1, dt * 1.8);
 
@@ -375,6 +440,11 @@ class GondolaPyrometerGame {
     // Cable-sheave pyrometer regulation logic
     const activeChannel = this.filamentChannels[this.activeChannelIndex];
     const isFiring = this.pointer.down || this.keys.has("Space");
+    if (this.beamCooldown > 0) this.beamCooldown -= dt;
+    if (isFiring && this.beamCooldown <= 0) {
+      this.playTone(440, 0.05, "sine", 0.04, 520);
+      this.beamCooldown = 0.18;
+    }
     let nearestKiln = null;
     let bestDist = Infinity;
 
@@ -396,11 +466,14 @@ class GondolaPyrometerGame {
             this.activationCount += 1;
             this.levelActivations += 1;
             kiln.progress = 0;
+            this.playMatchSound();
             if (this.levelActivations >= this.objectiveTarget) {
               this.level += 1;
               this.levelActivations = 0;
               this.objectiveTarget += 2;
               this.timeRemaining = Math.min(120, this.timeRemaining + 30);
+              this.levelFlash = 1.0;
+              this.playLevelUpSound();
               this.feedbackPopups.push({
                 x: this.width * 0.5,
                 y: this.height * 0.25,
@@ -421,6 +494,7 @@ class GondolaPyrometerGame {
               for (const lane of this.conveyorLanes) {
                 lane.targetDir *= -1;
               }
+              this.playReversalSound();
               this.feedbackPopups.push({
                 x: this.width * 0.3,
                 y: this.height * 0.78 - 52,
@@ -438,6 +512,7 @@ class GondolaPyrometerGame {
           kiln.temp += 110 * dt;
           kiln.progress = Math.max(0, kiln.progress - dt * 0.5);
           if (Math.random() < 0.08) {
+            this.playMismatchSound();
             this.stationFlash = { color: "#ef4444", timer: 0.25 };
             this.feedbackPopups.push({
               x: kx,
@@ -477,6 +552,15 @@ class GondolaPyrometerGame {
     // Update feedback popups & station flash
     if (this.stationFlash.timer > 0) {
       this.stationFlash.timer = Math.max(0, this.stationFlash.timer - dt);
+    }
+    if (this.levelFlash > 0) {
+      this.levelFlash = Math.max(0, this.levelFlash - dt * 1.4);
+    }
+    if (this.warnCooldown > 0) {
+      this.warnCooldown -= dt;
+    } else if (this.kilnZones.some((k) => k.temp > k.safeMax || k.coreHealth < 40)) {
+      this.playWarningSound();
+      this.warnCooldown = 1.1;
     }
     for (let i = this.feedbackPopups.length - 1; i >= 0; i--) {
       const fp = this.feedbackPopups[i];
@@ -597,6 +681,10 @@ class GondolaPyrometerGame {
     this.drawPyrometerBeam(ctx, w, h);
     this.drawFeedbackPopups(ctx);
     this.drawArcadeHUD(ctx, w, h);
+    if (this.levelFlash > 0) {
+      ctx.fillStyle = `rgba(254, 240, 138, ${this.levelFlash * 0.22})`;
+      ctx.fillRect(0, 0, w, h);
+    }
     if (this.gameOver) this.drawGameOver(ctx, w, h);
   }
 
