@@ -138,6 +138,14 @@ class GondolaPyrometerGame {
       { xRatio: 0.82, width: 74, height: 105, targetColor: "yellow", temp: 1170, safeMin: 1050, safeMax: 1250, criticalTemp: 1380, coreHealth: 100, progress: 0 },
     ];
 
+    // Dynamic mountain crosswind state
+    this.wind = {
+      dir: 1, // 1 = right, -1 = left
+      strength: 0.25, // 0..1
+      targetStrength: 0.25,
+      gustTimer: 6,
+    };
+
     // Visual feedback for correct & incorrect matches
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
@@ -194,6 +202,7 @@ class GondolaPyrometerGame {
     this.gameOverReason = "";
     this.gondola.score = 0;
     this.activationCount = 0;
+    this.wind = { dir: 1, strength: 0.25, targetStrength: 0.25, gustTimer: 6 };
     this.feedbackPopups = [];
     this.stationFlash = { color: null, timer: 0 };
     const startTemps = [1140, 1110, 1170];
@@ -288,6 +297,20 @@ class GondolaPyrometerGame {
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
 
+    // Update dynamic mountain crosswind (scales with level progression)
+    this.wind.gustTimer -= dt;
+    if (this.wind.gustTimer <= 0) {
+      this.wind.gustTimer = 4.5 + Math.random() * 4;
+      this.wind.dir = Math.random() < 0.5 ? -1 : 1;
+      const levelScale = Math.min(1.0, 0.28 + this.activationCount * 0.06 + this.elapsed * 0.002);
+      this.wind.targetStrength = Math.min(1.0, levelScale * (0.75 + Math.random() * 0.45));
+    }
+    this.wind.strength += (this.wind.targetStrength - this.wind.strength) * Math.min(1, dt * 1.8);
+
+    // Crosswind pushes player on exposed platform
+    const windPush = this.wind.dir * this.wind.strength * 58;
+    this.player.x += windPush * dt;
+
     // Collision boundaries: keep player inside the game screen & on the station platform
     const minX = this.player.width * 0.5 + 12;
     const maxX = this.width - this.player.width * 0.5 - 12;
@@ -297,9 +320,12 @@ class GondolaPyrometerGame {
     this.player.x = Math.max(minX, Math.min(maxX, this.player.x));
     this.player.y = Math.max(minY, Math.min(maxY, this.player.y));
 
-    // Gondola gently patrols along the tramway
+    // Gondola gently patrols along the tramway (affected by crosswind sway)
     this.gondola.t = 0.5 + Math.sin(this.elapsed * 0.35) * 0.36;
-    this.gondola.swayAngle = Math.sin(this.elapsed * 2.2) * 0.05 + Math.cos(this.elapsed * 0.35) * -0.04;
+    this.gondola.swayAngle =
+      Math.sin(this.elapsed * 2.2) * 0.05 +
+      Math.cos(this.elapsed * 0.35) * -0.04 +
+      this.wind.dir * this.wind.strength * 0.14;
 
     // Cable-sheave pyrometer regulation logic
     const activeChannel = this.filamentChannels[this.activeChannelIndex];
@@ -409,9 +435,10 @@ class GondolaPyrometerGame {
       }
     }
 
-    // Update snowfall
+    // Update snowfall (driven by crosswind)
+    const windVx = this.wind.dir * this.wind.strength * 0.22;
     for (const flake of this.snowflakes) {
-      flake.x += (flake.vx + Math.sin(this.elapsed + flake.y * 10) * 0.008) * dt;
+      flake.x += (flake.vx + windVx + Math.sin(this.elapsed + flake.y * 10) * 0.008) * dt;
       flake.y += flake.vy * dt;
       if (flake.y > 1) {
         flake.y = -0.02;
@@ -1105,6 +1132,35 @@ class GondolaPyrometerGame {
       32,
       64
     );
+
+    // Top-right Wind Direction & Strength Meter
+    const windW = 210;
+    const windH = 64;
+    const wx = w - windW - 18;
+    const wy = 16;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.strokeStyle = this.wind.strength > 0.65 ? "#ef4444" : "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(wx, wy, windW, windH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    const dirArrow = this.wind.dir > 0 ? ">>>" : "<<<";
+    const windSpeed = Math.round(this.wind.strength * 45);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "800 12px monospace";
+    ctx.fillText(`CROSSWIND ${dirArrow} ${windSpeed} m/s`, wx + 14, wy + 24);
+
+    // Wind strength meter bar
+    const wBarX = wx + 14;
+    const wBarY = wy + 36;
+    const wBarW = windW - 28;
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(wBarX, wBarY, wBarW, 10);
+    ctx.fillStyle = this.wind.strength > 0.7 ? "#ef4444" : this.wind.strength > 0.4 ? "#facc15" : "#38bdf8";
+    ctx.fillRect(wBarX, wBarY, wBarW * this.wind.strength, 10);
 
     // Bottom-right Pyrometer Control Station
     const panelW = 300;
